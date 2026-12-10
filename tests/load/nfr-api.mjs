@@ -9,13 +9,15 @@ const arg = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=')));
 const N = Number(arg.N ?? 200);
 const CONC = Number(arg.CONC ?? 8);
 const fx = fixtures();
-const users = await loadUsers(40);
+let users = await loadUsers(40);
+const ONLY = arg.ONLY ? arg.ONLY.split(',') : null;
 const WORDS = ['오더', '바이어', '선적', '원단', '봉제', '품질', '납기', '샘플', '단가', '견적', '회의록', '생산', '베트남',
   '인도네시아', '컨테이너', '통관', '인보이스', '니트', '데님', '자켓', '예산', '결재', '보안', '협력사', '발주'];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 /** n번을 동시 conc개로 실행하고 ms 목록 */
 async function bench(n, conc, fn) {
+  users = await loadUsers(40); // 12분 지난 토큰은 다시 받는다
   const ms = [];
   let i = 0;
   let errors = 0;
@@ -36,6 +38,13 @@ async function bench(n, conc, fn) {
   );
   return { ...summary(ms), errors };
 }
+async function timed(name, n, conc, fn) {
+  if (ONLY && !ONLY.some((o) => name.startsWith(o))) return undefined;
+  const t = Date.now();
+  const r = await bench(n, conc, fn);
+  console.log(name, JSON.stringify(r), `${((Date.now() - t) / 1000).toFixed(1)}s`);
+  return r;
+}
 const ok = (r, what) => {
   if (r.status >= 400) throw new Error(`${what} ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
   return r;
@@ -49,29 +58,29 @@ for (let k = 0; k < 20; k++) {
 
 const out = { scenario: 'NFR-01·04·05 API', n: N, concurrency: CONC };
 
-out.nfr01_getPage = await bench(N, CONC, (k) => ok(api(users[k % 40].token, 'GET', `/pages/${fx.bigPage}`), 'page').then((r) => r));
-out.nfr01_collabSync = await bench(Math.min(N, 100), 4, async (k) => {
+out.nfr01_getPage = await timed('nfr01_getPage', N, CONC, (k) => ok(api(users[k % 40].token, 'GET', `/pages/${fx.bigPage}`), 'page').then((r) => r));
+out.nfr01_collabSync = await timed('nfr01_collabSync', Math.min(N, 100), 4, async (k) => {
   const d = await openDoc(users[k % 40].token, fx.bigPage);
   d.destroy();
 });
 // 첫 화면 = REST와 공동 편집 동기화를 함께 시작해 둘 다 끝날 때까지
-out.nfr01_openPageParallel = await bench(Math.min(N, 100), 4, async (k) => {
+out.nfr01_openPageParallel = await timed('nfr01_openPageParallel', Math.min(N, 100), 4, async (k) => {
   const u = users[k % 40].token;
   await Promise.all([ok(await api(u, 'GET', `/pages/${fx.bigPage}`), 'page'), openDoc(u, fx.bigPage).then((d) => d.destroy())]);
 });
 const big = await api(users[0].token, 'GET', `/pages/${fx.bigPage}`);
 out.nfr01_pageBytes = JSON.stringify(big.body).length;
 
-out.nfr04_quick = await bench(N, CONC, (k) =>
+out.nfr04_quick = await timed('nfr04_quick', N, CONC, (k) =>
   api(users[k % 40].token, 'GET', `/search/quick?q=${encodeURIComponent(pick(WORDS))}`).then((r) => ok(r, 'quick')),
 );
-out.nfr04_quick2words = await bench(N, CONC, (k) =>
+out.nfr04_quick2words = await timed('nfr04_quick2words', N, CONC, (k) =>
   api(users[k % 40].token, 'GET', `/search/quick?q=${encodeURIComponent(`${pick(WORDS)} ${pick(WORDS)}`)}`).then((r) => ok(r, 'quick2')),
 );
-out.nfr04_full = await bench(N, CONC, (k) =>
+out.nfr04_full = await timed('nfr04_full', N, CONC, (k) =>
   api(users[k % 40].token, 'POST', '/search', { q: pick(WORDS) }).then((r) => ok(r, 'search')),
 );
-out.nfr04_full2words = await bench(N, CONC, (k) =>
+out.nfr04_full2words = await timed('nfr04_full2words', N, CONC, (k) =>
   api(users[k % 40].token, 'POST', '/search', { q: `${pick(WORDS)} ${pick(WORDS)}` }).then((r) => ok(r, 'search2')),
 );
 const sample = await api(users[0].token, 'POST', '/search', { q: '오더' });
@@ -83,15 +92,15 @@ const query = (overrides) => (k) =>
     ok(r, 'query'),
   );
 const first = await api(users[0].token, 'POST', `/databases/${fx.db.id}/query`, { viewId: fx.db.viewId });
-out.nfr05_total = first.body.total;
-out.nfr05_firstPageRows = first.body.rows.length;
-out.nfr05_firstPage = await bench(N, CONC, query());
-out.nfr05_sorted = await bench(N, CONC, query({ sorts: [{ propertyId: P['수량'].id, dir: 'desc' }] }));
-out.nfr05_filterSort = await bench(N, CONC, query({
+out.nfr05_total = first.body?.total;
+out.nfr05_firstPageRows = first.body?.rows?.length;
+out.nfr05_firstPage = await timed('nfr05_firstPage', N, CONC, query());
+out.nfr05_sorted = await timed('nfr05_sorted', N, CONC, query({ sorts: [{ propertyId: P['수량'].id, dir: 'desc' }] }));
+out.nfr05_filterSort = await timed('nfr05_filterSort', N, CONC, query({
   filter: { op: 'and', conditions: [{ propertyId: P['메모'].id, operator: 'contains', value: '1' }] },
   sorts: [{ propertyId: P['납기'].id, dir: 'asc' }],
 }));
-out.nfr05_scroll = await bench(50, 4, async (k) => {
+out.nfr05_scroll = await timed('nfr05_scroll', 50, 4, async (k) => {
   // 가상 스크롤: 커서로 10쪽 이어 읽기 중 한 쪽
   let cursor;
   for (let p = 0; p <= k % 10; p++) {
