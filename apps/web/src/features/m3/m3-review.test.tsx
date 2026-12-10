@@ -275,3 +275,38 @@ describe('M3 디자인 검토 Medium·Low', () => {
     );
   });
 });
+
+describe('관리·M5 검토 추가', () => {
+  it('알림: 볼 수 없게 된 공유 알림(data={})은 빈 괄호 없이', async () => {
+    const { notificationText } = await import('../notifications/NotificationList');
+    const n = {
+      id: PG,
+      type: 'shared',
+      accessible: false,
+      actors: [{ id: U2.id, name: '박민수', avatarUrl: null }],
+      actorCount: 1,
+      data: {},
+    } as unknown as Parameters<typeof notificationText>[0];
+    expect(notificationText(n)).toBe('박민수님이 페이지를 공유했습니다');
+  });
+
+  it('DB-06 홈·빠른 검색에서 DB 행은 "DB 이름 › 행 제목"', async () => {
+    const row = {
+      ...summary(PG, '3월 회의'),
+      kind: 'row',
+      database: { id: U2.id, title: '회의 기록', icon: null },
+    };
+    mockFetch((url) =>
+      url.endsWith('/home')
+        ? json({
+            recentVisits: [{ page: row, visitedAt: '2026-12-10T00:00:00Z' }],
+            recentlyEdited: [],
+            mentions: [],
+            reviewsDue: [],
+          })
+        : json(BOOTSTRAP),
+    );
+    renderRoutes([{ path: '/', element: <HomePage /> }]);
+    expect(await screen.findByRole('link', { name: /회의 기록 › 3월 회의/ })).toBeInTheDocument();
+  });
+});

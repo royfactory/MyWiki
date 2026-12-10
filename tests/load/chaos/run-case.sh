@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 장애 시험 한 건 (부하 인스턴스에서만). 편집 클라이언트를 띄우고 그동안 프로세스·컨테이너를 죽였다가 살린다.
 #   tests/load/chaos/run-case.sh <case>
-#   case: collab-kill | collab-term | redis-stop | api-kill | worker-kill | db-restart | collab2-kill
+#   case: collab-kill | collab-kill-window | collab-term | redis-stop | api-kill | worker-kill | db-restart | collab2-kill
 # 결과: /tmp/libro-load/results/chaos-<case>-*.json + 이 스크립트의 DB 확인 줄
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,6 +15,17 @@ wait_ready() { # <url> <초>
   for _ in $(seq 1 "$2"); do curl -fs -o /dev/null "$1" && return 0; sleep 1; done; echo "not ready: $1" >&2; return 1
 }
 PREFIX="chaos-$CASE-$(date +%s)"
+if [[ "$CASE" == collab-kill-window ]]; then
+  # 재전송 없는 최악의 경우: 편집 15초 뒤 collab SIGKILL, 클라이언트는 문서를 버린다 → DB에 남은 것과의 시간 차이
+  node "$HERE/loss-window.mjs" > "/tmp/libro-load/chaos-$CASE.out" 2>&1 &
+  CLIENT=$!
+  sleep 15
+  echo "[$CASE] fault at $(date +%T)"
+  "$INST" kill collab; sleep 2; "$INST" start collab
+  wait "$CLIENT" || true
+  tail -15 "/tmp/libro-load/chaos-$CASE.out"
+  exit 0
+fi
 EXTRA=()
 case "$CASE" in
   collab2-kill) "$INST" start collab2; wait_ready 127.0.0.1:4404/readyz 30

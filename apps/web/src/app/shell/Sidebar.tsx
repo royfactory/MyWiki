@@ -40,7 +40,7 @@ import { rememberLogo } from '../../api/admin';
 import { viaBasePath } from '../../lib/basePath';
 
 const rowBase =
-  'group relative flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-ui-body font-medium text-on-sidebar outline-none hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-sidebar';
+  'group relative flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-ui-body font-medium text-on-sidebar outline-none focus-visible:outline-solid hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-sidebar';
 /** 06 §5.2 현재 페이지: bg.sidebar-active + 왼쪽 흰 막대 3px + 흰 글자 600 */
 const rowActive =
   'aria-[current=page]:bg-sidebar-active aria-[current=page]:font-semibold aria-[current=page]:text-on-brand aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1 aria-[current=page]:before:left-0 aria-[current=page]:before:w-[3px] aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-on-brand-fill';
@@ -91,25 +91,30 @@ export function Sidebar({ onSearch, onNavigate, wide }: SidebarProps) {
 
   const menu: MenuEntry[] = [
     ...(data ? [{ group: data.workspace.name }] : []),
-    { group: t('theme.label') },
-    ...(['system', 'light', 'dark'] as const).map((p) => ({
-      key: `theme-${p}`,
-      label: t(`theme.${p}`),
-      checked: theme.pref === p,
-      onSelect: () => theme.setPref(p),
-    })),
-    { group: t('language.label') },
-    ...(['ko', 'en'] as const).map((l) => ({
-      key: `lang-${l}`,
-      // 언어 이름은 그 언어로 쓴다(번역하지 않는 고유 표기)
-      label: l === 'ko' ? '한국어' : 'English',
-      checked: LANGUAGE === l,
-      onSelect: () => {
+    // 하나만 고르는 묶음은 라디오 항목 (menuitemradio)
+    {
+      radio: t('theme.label'),
+      value: theme.pref,
+      onValueChange: (p) => theme.setPref(p as 'system' | 'light' | 'dark'),
+      options: (['system', 'light', 'dark'] as const).map((p) => ({
+        value: p,
+        label: t(`theme.${p}`),
+      })),
+    },
+    {
+      radio: t('language.label'),
+      value: LANGUAGE,
+      onValueChange: (l) => {
         if (l === LANGUAGE) return;
-        setLanguage(l);
+        setLanguage(l as 'ko' | 'en');
         location.reload();
       },
-    })),
+      // 언어 이름은 그 언어로 쓴다(번역하지 않는 고유 표기)
+      options: [
+        { value: 'ko', label: '한국어' },
+        { value: 'en', label: 'English' },
+      ],
+    },
     'separator',
     {
       key: 'settings',

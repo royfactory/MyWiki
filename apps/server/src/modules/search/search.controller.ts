@@ -31,6 +31,7 @@ import { getPage } from '../pages/page.repo.js';
 import { PagesService } from '../pages/pages.service.js';
 import { UserRefs } from '../users/user-refs.js';
 import { loadVerification } from '../verifications/verification.repo.js';
+import { timeSearch } from '../../common/metrics/metrics.js';
 
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
@@ -99,22 +100,29 @@ export class SearchController {
       }
     >();
     const memo = new Map();
-    for (const id of ids) {
-      const row = await getPage(this.db, a.workspaceId, id);
-      // SRCH-03 색인에서 걸러진 뒤 can()으로 한 번 더
-      if (!row || row.deleted_at || !(await this.perms.pageRole(a, id, memo))) continue;
-      const bc = await this.pages.breadcrumb(a, row);
-      const ts =
-        row.teamspace_id && seeTs.has(row.teamspace_id) && bc.root.type === 'teamspace'
-          ? { id: bc.root.id, name: bc.root.name, icon: bc.root.icon }
-          : null;
-      out.set(id, {
-        summary: { id, title: row.title, icon: row.icon, kind: row.kind, teamspace: ts },
-        path: bc.items.slice(0, -1),
-        updatedAt: iso(row.updated_at),
-        updatedBy: row.updated_by,
-      });
-    }
+    // 안정화(NFR-04): 결과마다 순서대로 기다리면(페이지·권한·경로 질의 6~8번 × 20개) 검색 지연의 절반이 됐다 → 결과끼리 함께
+    const each = await Promise.all(
+      ids.map(async (id) => {
+        const row = await getPage(this.db, a.workspaceId, id);
+        // SRCH-03 색인에서 걸러진 뒤 can()으로 한 번 더
+        if (!row || row.deleted_at || !(await this.perms.pageRole(a, id, memo))) return null;
+        const bc = await this.pages.breadcrumb(a, row);
+        const ts =
+          row.teamspace_id && seeTs.has(row.teamspace_id) && bc.root.type === 'teamspace'
+            ? { id: bc.root.id, name: bc.root.name, icon: bc.root.icon }
+            : null;
+        return [
+          id,
+          {
+            summary: { id, title: row.title, icon: row.icon, kind: row.kind, teamspace: ts },
+            path: bc.items.slice(0, -1),
+            updatedAt: iso(row.updated_at),
+            updatedBy: row.updated_by,
+          },
+        ] as const;
+      }),
+    );
+    for (const e of each) if (e) out.set(e[0], e[1]);
     return out;
   }
 
@@ -127,19 +135,22 @@ export class SearchController {
   ): Promise<QuickSearchResponse> {
     await rateLimit(this.conn.redis, 'search', a.userId, 240, 60);
     const vis = await this.perms.visibility(a);
-    const { rows } = await this.db.execute<{ id: string }>(
-      q.q
-        ? sql`
+    const { rows } = await timeSearch(
+      'quick',
+      this.db.execute<{ id: string }>(
+        q.q
+          ? sql`
           SELECT p.id FROM pages p LEFT JOIN page_visits v ON v.page_id = p.id AND v.user_id = ${a.userId}
            WHERE p.workspace_id = ${a.workspaceId} AND p.deleted_at IS NULL AND NOT p.is_inline_db AND ${visibleClause('p', vis)}
-             AND p.title ILIKE ${`%${likeEscape(q.q)}%`}
+             AND lower(p.title) LIKE likequery(lower(${q.q}))
            ORDER BY (lower(p.title) = lower(${q.q})) DESC, (p.title ILIKE ${`${likeEscape(q.q)}%`}) DESC, bigm_similarity(p.title, ${q.q}) DESC,
                     v.visited_at DESC NULLS LAST, p.updated_at DESC
            LIMIT ${q.limit}`
-        : sql`
+          : sql`
           SELECT p.id FROM page_visits v JOIN pages p ON p.id = v.page_id
            WHERE v.workspace_id = ${a.workspaceId} AND v.user_id = ${a.userId} AND p.deleted_at IS NULL AND ${visibleClause('p', vis)}
            ORDER BY v.visited_at DESC LIMIT ${q.limit}`,
+      ),
     );
     const info = await this.summary(
       a,
@@ -182,22 +193,25 @@ export class SearchController {
               : undefined;
     const to = typeof f.updated === 'object' && f.updated.to ? new Date(f.updated.to) : undefined;
     const vis = await this.perms.visibility(a);
-    const res = await this.search.query(
-      {
-        workspaceId: a.workspaceId,
-        q: body.q,
-        titleOnly,
-        teamspaceIds: f.teamspaceIds,
-        authorIds: f.authorIds,
-        editorIds: f.editorIds,
-        updatedFrom: from,
-        updatedTo: to,
-        kinds: f.kinds,
-        verifiedOnly: f.verifiedOnly,
-        limit: body.limit,
-        offset,
-      },
-      vis,
+    const res = await timeSearch(
+      'full',
+      this.search.query(
+        {
+          workspaceId: a.workspaceId,
+          q: body.q,
+          titleOnly,
+          teamspaceIds: f.teamspaceIds,
+          authorIds: f.authorIds,
+          editorIds: f.editorIds,
+          updatedFrom: from,
+          updatedTo: to,
+          kinds: f.kinds,
+          verifiedOnly: f.verifiedOnly,
+          limit: body.limit,
+          offset,
+        },
+        vis,
+      ),
     );
     const ids = res.hits.map((h) => h.pageId);
     const info = await this.summary(a, ids);

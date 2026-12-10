@@ -6,7 +6,7 @@ import type {
   UserRef,
   ViewConfig,
 } from '@libro/shared';
-import { Button, cn, IconButton, Menu, Select, useToast, type MenuEntry } from '@libro/ui';
+import { Button, cn, IconButton, Menu, Select, Tooltip, useToast, type MenuEntry } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
@@ -91,13 +91,15 @@ export function BoardView({
   const shown = keys.filter((k) => !hidden.has(keyStr(k)));
   const hiddenKeys = keys.filter((k) => hidden.has(keyStr(k)));
   const [drop, setDrop] = useState<Drop | null>(null);
+  /** M4 키보드·메뉴로 옮긴 결과 알림 (aria-live) */
+  const [said, setSaid] = useState('');
   const dragId = useRef<string | null>(null);
   const colRows = useRef(new Map<string, RowDto[]>());
 
   if (!groupProp) {
     const candidates = db.properties.filter((p) => BOARD_GROUP_TYPES.includes(p.type));
     return (
-      <div className="flex flex-col items-start gap-2 py-6 text-sm text-secondary">
+      <div className="flex flex-col items-start gap-2 py-6 text-ui-body text-secondary">
         <p>{candidates.length ? t('db.boardPickGroup') : t('db.boardNeedsGroup')}</p>
         {candidates.length > 0 && (
           <Select
@@ -130,6 +132,7 @@ export function BoardView({
     from: string | null,
     to: string | null,
     beforeId: string | null,
+    opts?: { focus?: boolean; announce?: string },
   ) => {
     const fromKey = rowsKey(db.id, view, overrides, from);
     const toKey = rowsKey(db.id, view, overrides, to);
@@ -179,6 +182,14 @@ export function BoardView({
       if (from !== to) pages[0] = { ...pages[0]!, total: pages[0]!.total + 1 };
       return { ...d, pages };
     });
+    // 옮긴 카드에 포커스 (낙관적으로 이미 그 자리에 있다)
+    if (opts?.focus)
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-board="${view.id}"] [data-card-id="${rowId}"]`)
+          ?.focus(),
+      );
+    if (opts?.announce) setSaid(opts.announce);
     try {
       const res = await moveRow(db.id, view.id, {
         rowId,
@@ -212,18 +223,21 @@ export function BoardView({
     onConfig({ [field]: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] });
   };
 
-  /** ←→ 옆 열의 같은 순번 카드로 */
-  const focusCard = (colIdx: number, cardIdx: number) => {
-    const col = document.querySelectorAll<HTMLElement>(`[data-board="${view.id}"] [data-col]`)[
-      colIdx
-    ];
-    const cards = col?.querySelectorAll<HTMLElement>('[data-card]');
-    if (!cards?.length) return;
-    cards[Math.max(0, Math.min(cards.length - 1, cardIdx))]!.focus();
+  /** ↑↓ 같은 열, ←→ 옆 열의 같은 순번 카드로. 접힌 열·빈 열은 건너뛴다 (M5) */
+  const focusCard = (colIdx: number, cardIdx: number, dir: -1 | 0 | 1 = 0) => {
+    const cols = document.querySelectorAll<HTMLElement>(`[data-board="${view.id}"] [data-col]`);
+    for (let c = colIdx; c >= 0 && c < cols.length; c += dir || 1) {
+      const cards = cols[c]!.querySelectorAll<HTMLElement>('[data-card]');
+      if (cards.length) {
+        cards[Math.max(0, Math.min(cards.length - 1, cardIdx))]!.focus();
+        return;
+      }
+      if (!dir) return;
+    }
   };
 
   return (
-    <div className={cn('overflow-x-auto pb-4', inline ? 'max-h-[560px]' : '')}>
+    <div className={cn('overflow-x-auto pb-4', inline ? 'max-h-140' : '')}>
       <div data-board={view.id} className="flex items-start gap-3">
         {shown.map((k, ci) =>
           collapsed.has(keyStr(k)) ? (
@@ -232,15 +246,14 @@ export function BoardView({
               data-col
               className="flex w-10 shrink-0 flex-col items-center gap-2 pt-1"
             >
-              <IconButton
-                size={28}
-                label={t('db.columnExpand', { name: columnName(k) })}
-                icon={<ChevronRight size={14} aria-hidden />}
-                onClick={() => toggle('collapsedGroups', k)}
-              />
-              <span className="[writing-mode:vertical-rl] text-sm text-secondary">
-                {columnName(k)}
-              </span>
+              <Tooltip content={columnName(k)} side="right">
+                <IconButton
+                  size={28}
+                  label={t('db.columnExpand', { name: columnName(k) })}
+                  icon={<ChevronRight size={14} aria-hidden />}
+                  onClick={() => toggle('collapsedGroups', k)}
+                />
+              </Tooltip>
             </div>
           ) : (
             <BoardColumn
@@ -261,7 +274,18 @@ export function BoardView({
               onDrop={(e) => onDropCol(e, k)}
               onCollapse={() => toggle('collapsedGroups', k)}
               onHide={() => toggle('hiddenGroups', k)}
-              onMoveTo={(rowId, to) => void move(rowId, k, to, null)}
+              onMoveTo={(rowId, to) =>
+                void move(rowId, k, to, null, {
+                  focus: true,
+                  announce: t('db.cardMoved', { name: columnName(to) }),
+                })
+              }
+              onReorder={(rowId, beforeId, d) =>
+                void move(rowId, k, k, beforeId, {
+                  focus: true,
+                  announce: t(d < 0 ? 'db.cardMovedUp' : 'db.cardMovedDown'),
+                })
+              }
               onAdd={(templateId) =>
                 void actions.addRow({
                   viewId: view.id,
@@ -275,6 +299,9 @@ export function BoardView({
             />
           ),
         )}
+        <p aria-live="polite" className="sr-only">
+          {said}
+        </p>
         {hiddenKeys.length > 0 && (
           <Menu
             label={t('db.hiddenColumns', { count: hiddenKeys.length })}
@@ -313,6 +340,7 @@ function BoardColumn({
   onCollapse,
   onHide,
   onMoveTo,
+  onReorder,
   onAdd,
   onOpenRow,
   focusCard,
@@ -335,9 +363,10 @@ function BoardColumn({
   onCollapse: () => void;
   onHide: () => void;
   onMoveTo: (rowId: string, to: string | null) => void;
+  onReorder: (rowId: string, beforeId: string | null, dir: -1 | 1) => void;
   onAdd: (templateId: string | null | undefined) => void;
   onOpenRow: (rowId: string, rowIds: string[]) => void;
-  focusCard: (col: number, card: number) => void;
+  focusCard: (col: number, card: number, dir?: -1 | 0 | 1) => void;
   users: Record<string, UserRef>;
 }) {
   const q = useRows(db.id, view, { groupKey, limit: 50, ...(overrides ? { overrides } : {}) });
@@ -357,8 +386,22 @@ function BoardColumn({
     <li aria-hidden className="rounded-md bg-subtle" style={{ height: dragH.current }} />
   );
   const ids = f.rows.map((r) => r.id);
+  /** 같은 열 안 순서 (Alt+↑↓, 카드 메뉴 위로·아래로) */
+  const reorder = (i: number, d: -1 | 1) => {
+    const row = f.rows[i];
+    if (!row || !db.canEdit) return;
+    if (d < 0 && i === 0) return;
+    if (d > 0 && i >= f.rows.length - 1) return;
+    const before = d < 0 ? f.rows[i - 1]!.id : (f.rows[i + 2]?.id ?? null);
+    onReorder(row.id, before, d);
+  };
   const onCardKey = (e: KeyboardEvent<HTMLElement>, i: number, row: RowDto) => {
     if (composing(e)) return;
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      reorder(i, e.key === 'ArrowUp' ? -1 : 1);
+      return;
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       focusCard(colIndex, i + 1);
@@ -367,11 +410,11 @@ function BoardColumn({
       focusCard(colIndex, i - 1);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      focusCard(colIndex + 1, i);
+      focusCard(colIndex + 1, i, 1);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      focusCard(colIndex - 1, i);
-    } else if (e.key === 'Enter') {
+      focusCard(colIndex - 1, i, -1);
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onOpenRow(row.id, ids);
     }
@@ -379,7 +422,12 @@ function BoardColumn({
   return (
     <section
       data-col
-      aria-label={t('db.columnLabel', { name, count: f.total })}
+      aria-label={
+        q.isPending
+          ? t('db.columnLoading', { name })
+          : t('db.columnLabel', { name, count: f.total })
+      }
+      aria-busy={q.isPending || undefined}
       onDragOver={(e) => {
         if (!dragId.current) return;
         e.preventDefault();
@@ -390,11 +438,13 @@ function BoardColumn({
         }
       }}
       onDrop={onDrop}
-      className="flex w-[272px] shrink-0 flex-col"
+      className="flex w-68 shrink-0 flex-col"
     >
       <header className="group/col flex h-9 items-center gap-1.5 px-1">
         {groupLabel(groupProp, groupKey, allUsers)}
-        <span className="text-xs text-tertiary">{f.total}</span>
+        <span className="text-ui-caption text-tertiary">
+          {q.isPending ? <span aria-label={t('app.loading')}>…</span> : f.total}
+        </span>
         <span className="flex-1" />
         <Menu
           label={t('db.columnMenu', { name })}
@@ -427,10 +477,8 @@ function BoardColumn({
             placeholder={placeholder}
           >
             <li
-              data-card
-              tabIndex={0}
+              className="group/card relative"
               draggable={db.canEdit}
-              aria-label={row.title || t('page.untitled')}
               onDragStart={(e) => {
                 dragId.current = row.id;
                 dragH.current = (e.currentTarget as HTMLElement).offsetHeight;
@@ -451,26 +499,43 @@ function BoardColumn({
                 if (drop?.key !== groupKey || drop.beforeId !== before)
                   setDrop({ key: groupKey, beforeId: before });
               }}
-              onKeyDown={(e) => onCardKey(e, i, row)}
-              onClick={() => Date.now() - justDragged.current > 300 && onOpenRow(row.id, ids)}
-              className={cn(
-                'group/card relative cursor-pointer rounded-md border border-line bg-canvas px-3 py-2.5 hover:shadow-menu focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus',
-                dragId.current === row.id && 'opacity-50',
-              )}
             >
-              <p className="truncate pr-6 text-sm font-medium">{row.title || t('page.untitled')}</p>
-              {cardProps.length > 0 && (
-                <div className="mt-1 flex flex-col gap-1 text-xs">
-                  {cardProps.map((p) => {
-                    const v = cellValue(row, p);
-                    return isEmptyValue(v) && p.type !== 'checkbox' ? null : (
-                      <div key={p.id} className="flex min-w-0 items-center">
-                        <CellView prop={p} value={v} users={allUsers} />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              {/* M5 카드 = 버튼(이름: 제목 · 열 · 순번). 메뉴는 버튼 밖 형제 (버튼 안에 버튼을 두지 않는다) */}
+              <div
+                data-card
+                data-card-id={row.id}
+                role="button"
+                tabIndex={0}
+                aria-label={t('db.cardLabel', {
+                  title: row.title || t('page.untitled'),
+                  column: name,
+                  pos: i + 1,
+                  count: f.total,
+                })}
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                onKeyDown={(e) => onCardKey(e, i, row)}
+                onClick={() => Date.now() - justDragged.current > 300 && onOpenRow(row.id, ids)}
+                className={cn(
+                  'cursor-pointer rounded-md border border-line bg-canvas px-3 py-2.5 hover:shadow-menu focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus',
+                  dragId.current === row.id && 'opacity-50',
+                )}
+              >
+                <p className="truncate pr-6 text-ui-body font-medium">
+                  {row.title || t('page.untitled')}
+                </p>
+                {cardProps.length > 0 && (
+                  <div className="mt-1 flex flex-col gap-1 text-ui-caption">
+                    {cardProps.map((p) => {
+                      const v = cellValue(row, p);
+                      return isEmptyValue(v) && p.type !== 'checkbox' ? null : (
+                        <div key={p.id} className="flex min-w-0 items-center">
+                          <CellView prop={p} value={v} users={allUsers} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               {/* 메뉴(포털)의 클릭·키도 React 트리로는 카드까지 올라온다 → 여기서 멈춘다 */}
               <div
                 className="absolute top-1.5 right-1.5 opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100"
@@ -484,12 +549,19 @@ function BoardColumn({
                   columnName={columnName}
                   onOpen={() => onOpenRow(row.id, ids)}
                   onMoveTo={(to) => onMoveTo(row.id, to)}
+                  {...(i > 0 ? { onUp: () => reorder(i, -1) } : {})}
+                  {...(i < f.rows.length - 1 ? { onDown: () => reorder(i, 1) } : {})}
                 />
               </div>
             </li>
           </FragmentWithDrop>
         ))}
         {isOver && drop?.beforeId === null && placeholder}
+        {q.isError && (
+          <li role="alert" className="px-1 text-ui-caption text-danger">
+            {t('db.columnError')}
+          </li>
+        )}
         {q.hasNextPage && (
           <li>
             <Button
@@ -536,6 +608,8 @@ function CardMenu({
   columnName,
   onOpen,
   onMoveTo,
+  onUp,
+  onDown,
 }: {
   row: RowDto;
   db: DatabaseDto;
@@ -543,11 +617,23 @@ function CardMenu({
   columnName: (k: string | null) => string;
   onOpen: () => void;
   onMoveTo: (to: string | null) => void;
+  onUp?: () => void;
+  onDown?: () => void;
 }) {
   const actions = useDbActions(db);
   const title = row.title || t('page.untitled');
   const items: MenuEntry[] = [
     { key: 'open', label: t('db.open'), onSelect: onOpen },
+    ...(db.canEdit && (onUp || onDown)
+      ? ([
+          ...(onUp
+            ? [{ key: 'up', label: t('db.cardUp'), shortcut: 'Alt+↑', onSelect: onUp }]
+            : []),
+          ...(onDown
+            ? [{ key: 'down', label: t('db.cardDown'), shortcut: 'Alt+↓', onSelect: onDown }]
+            : []),
+        ] as MenuEntry[])
+      : []),
     ...(db.canEdit && keys.length
       ? ([
           { group: t('db.moveToColumn') },
@@ -580,7 +666,7 @@ function CardMenu({
           aria-label={t('db.cardMenu', { title })}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
-          className="inline-flex size-6 items-center justify-center rounded-sm bg-canvas text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+          className="inline-flex size-6 items-center justify-center rounded-sm bg-canvas text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           <MoreHorizontal size={14} aria-hidden />
         </button>

@@ -1,7 +1,7 @@
 import type { ExportKind } from '@libro/shared';
-import { Button, Checkbox, Dialog, Select, useToast } from '@libro/ui';
+import { Button, Checkbox, cn, Dialog, Select, useToast } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { downloadExport, retryExport, startExport, useExportJob } from '../../api/io';
 import { t } from '../../i18n';
 import {
@@ -42,6 +42,23 @@ export function ExportDialog({
   const job = useExportJob(jobId).data;
   const done = job?.status === 'done';
   const failed = job?.status === 'failed' || job?.status === 'canceled';
+  // ADM·M5 검토 M3: 단계가 바뀌면(시작·완료·실패·재시도) 상시 상태 영역 또는 기본 동작으로 포커스
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!jobId) return;
+    const id = setTimeout(() => (primaryRef.current ?? statusRef.current)?.focus(), 30);
+    return () => clearTimeout(id);
+  }, [jobId, done, failed]);
+  const statusText = !jobId
+    ? ''
+    : done
+      ? t('io.export.done')
+      : failed
+        ? t('io.export.failed')
+        : job?.status === 'running'
+          ? t('io.export.running')
+          : t('io.status.queued');
 
   const start = () => {
     setBusy(true);
@@ -82,7 +99,7 @@ export function ExportDialog({
       <Button variant="ghost" onClick={onClose}>
         {t('common.close')}
       </Button>
-      <Button variant="primary" onClick={download}>
+      <Button ref={primaryRef} variant="primary" onClick={download}>
         {t('io.download')}
       </Button>
     </>
@@ -93,6 +110,7 @@ export function ExportDialog({
       </Button>
       {job.retryable && (
         <Button
+          ref={primaryRef}
           variant="primary"
           onClick={() =>
             void retryExport(qc, job.id)
@@ -120,6 +138,25 @@ export function ExportDialog({
       size="md"
       footer={footer}
     >
+      <p
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className={
+          !jobId
+            ? 'sr-only'
+            : cn(
+                'm-0 mb-2 rounded-xs text-ui-body outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus',
+                failed
+                  ? 'font-semibold text-danger'
+                  : done
+                    ? 'font-semibold text-primary'
+                    : 'text-primary',
+              )
+        }
+      >
+        {statusText}
+      </p>
       {!jobId ? (
         <div className="flex flex-col gap-5">
           <Field legend={t('io.export.format')}>
@@ -193,8 +230,7 @@ export function ExportDialog({
           )}
         </div>
       ) : done ? (
-        <div role="status" className="flex flex-col gap-2">
-          <p className="m-0 text-ui-body font-semibold text-primary">{t('io.export.done')}</p>
+        <div className="flex flex-col gap-2">
           <p className="m-0 text-ui-body-sm break-all text-primary">
             {job.fileName} · {fmtBytes(job.size)}
             {job.pageCount !== null && ` · ${t('io.export.pages', { count: job.pageCount })}`}
@@ -204,15 +240,11 @@ export function ExportDialog({
           </p>
         </div>
       ) : failed ? (
-        <div role="alert" className="flex flex-col gap-1">
-          <p className="m-0 text-ui-body font-semibold text-danger">{t('io.export.failed')}</p>
+        <div className="flex flex-col gap-1">
           <p className="m-0 text-ui-body-sm text-primary">{jobErrorText(job.error)}</p>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <p className="m-0 text-ui-body text-primary">
-            {job?.status === 'running' ? t('io.export.running') : t('io.status.queued')}
-          </p>
           <ProgressBar value={job ? job.progress : null} label={t('io.export.progress')} />
           <p className="m-0 text-ui-caption text-tertiary">{t('io.backgroundHint')}</p>
         </div>

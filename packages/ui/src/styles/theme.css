@@ -12,6 +12,8 @@
  */
 @theme inline {
   --color-*: initial;
+  /* Tailwind 기본 글자 크기(text-xs·text-sm …)도 끈다 → ui.* 이름만 (06 §7.3) */
+  --text-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
 
@@ -40,6 +42,8 @@
   --color-line-sidebar: var(--border-sidebar);
   --color-focus: var(--border-focus);
   --color-focus-sidebar: var(--border-focus-sidebar);
+  /* 선택 면(bg.selection) 위 포커스 링 (다크에서 blue.bright가 2.9:1 → blue.300) */
+  --color-focus-selected: var(--border-focus-selected);
   --color-line-floating: var(--border-floating);
 
   /* 동작 */
@@ -96,6 +100,12 @@
   --text-ui-body--line-height: var(--ui-body-line-height);
   --text-ui-title: var(--ui-title-size);
   --text-ui-title--line-height: var(--ui-title-line-height);
+  /* 06 §5.6 DB 표 머리글 ui.title-sm 14/600, 셀 doc.table 15/1.55 */
+  --text-ui-title-sm: var(--ui-title-sm-size);
+  --text-ui-title-sm--line-height: var(--ui-title-sm-line-height);
+  --text-ui-title-sm--font-weight: var(--ui-title-sm-weight);
+  --text-doc-table: var(--doc-table-size);
+  --text-doc-table--line-height: var(--doc-table-line-height);
   --text-ui-title-lg: var(--ui-title-lg-size);
   --text-ui-title-lg--line-height: var(--ui-title-lg-line-height);
   --text-doc-h1: var(--doc-h1-size);
@@ -105,6 +115,8 @@
 
   /* 글자가 아닌 것의 크기: 이모지 아이콘 버튼(18·16), 아바타 머리글자(9·10·24) */
   --text-ui-icon: 18px;
+  /* 로그인 워드마크 글자 (06 §0.3) */
+  --text-ui-wordmark: 26px;
   /* 빠른 검색 입력 (06 §5.7) */
   --text-ui-input-lg: 18px;
   --text-ui-icon-sm: 16px;
@@ -112,9 +124,18 @@
   --text-ui-avatar-sm: 10px;
   --text-ui-avatar-lg: 24px;
 
+  /* 본문 폭 + 좌우 24px 화면(설정·홈·내 작업): max-w-doc */
+  --container-doc: calc(var(--doc-width) + 48px);
+
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-serif: var(--font-serif);
+
+  /* 06 §5.6 DB 행 열기: 옆 패널 min(640px, 50%) · 가운데 창 min(960px, 화면-32px) → w-peek · w-peek-dialog */
+  --container-peek: min(640px, 50%);
+  --container-peek-dialog: min(960px, calc(100vw - 32px));
+  /* 팝오버·창 최대 폭: 화면 양옆 16px 남김 (max-w-viewport) */
+  --container-viewport: calc(100vw - 32px);
 
   --radius-xs: var(--radius-xs);
   --radius-sm: var(--radius-sm);

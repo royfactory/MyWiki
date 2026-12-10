@@ -53,7 +53,7 @@ async function upload(s: Session, kind: string, name: string, data: Buffer) {
   const put = await fetch(r.body.upload.url, {
     method: 'PUT',
     headers: r.body.upload.headers,
-    body: data,
+    body: new Uint8Array(data),
   });
   expect(put.ok).toBe(true);
   return r.body.uploadId as string;
@@ -158,5 +158,26 @@ describe('M5 보안 L-2·L-4', () => {
     ).rows[0].id;
     expect((await owner.api('DELETE', `/pages/${pid}/grants/${grantId}`)).status).toBe(200);
     expect((await kang.api('GET', `/exports/${ex.body.id}/download`)).status).toBe(404);
+  });
+});
+
+describe('IO-04 내보낸 사람의 언어', () => {
+  it('IO-04 Markdown 내보내기: 제목 없는 페이지는 내보낸 사람의 언어(en → Untitled)', async () => {
+    const en = await login(h, 'oh.sungmin');
+    await en.api('PATCH', '/me', { locale: 'en' });
+    const pid = (await en.api('POST', '/pages', { private: true })).body.page.id;
+    const ex = await en.api('POST', '/exports', {
+      kind: 'markdown',
+      pageId: pid,
+      options: { includeChildren: false },
+    });
+    expect(ex.status, JSON.stringify(ex.body)).toBe(202);
+    await drain();
+    const job = (await en.api('GET', `/exports/${ex.body.id}`)).body;
+    expect(job.status, JSON.stringify(job.error)).toBe('done');
+    const d = await en.api('GET', `/exports/${ex.body.id}/download`);
+    const text = Buffer.from(await (await fetch(d.body.url)).arrayBuffer()).toString('utf8');
+    expect(text).toContain('# Untitled');
+    await en.api('PATCH', '/me', { locale: 'ko' });
   });
 });

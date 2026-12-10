@@ -1,11 +1,18 @@
 import type { DbOrTx } from '@libro/db';
 import { treeFieldsFor, type TreeParent } from '@libro/db';
 import { decodeYDoc, encodeYDoc, jsonToYDoc, setTitle, type JSONContent } from '@libro/editor';
-import { LIMITS, type PageIcon, type PageKind, type PagePlacement } from '@libro/shared';
+import {
+  LIMITS,
+  YDOC_FIELDS,
+  type PageIcon,
+  type PageKind,
+  type PagePlacement,
+} from '@libro/shared';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import type * as Y from 'yjs';
+import { XmlElement as YXmlElement } from 'yjs';
 import type { DocumentProcessor, ProcessedDocument } from '../../collab/document-processor.js';
 import { replaceDerived, type FileFilter } from '../../collab/persistence.js';
 import { textArray } from '../../common/permission/permission.service.js';
@@ -45,10 +52,39 @@ function finish(processor: DocumentProcessor, doc: Y.Doc) {
 }
 
 /** 기존 상태를 복사하고 제목만 바꾼다 (복제) */
-export function copyDocument(processor: DocumentProcessor, state: Uint8Array, title: string) {
+export function copyDocument(
+  processor: DocumentProcessor,
+  state: Uint8Array,
+  title: string,
+  /** M4: 인라인 DB 블록(databaseView)의 databaseId·viewId를 사본 ID로 (원본 ID → 사본 ID) */
+  remap?: Map<string, string>,
+) {
   const doc = decodeYDoc(state);
   setTitle(doc, title);
+  if (remap?.size) remapDatabaseViews(doc, remap);
   return finish(processor, doc);
+}
+
+/** Y.Doc 본문의 databaseView 노드 참조(databaseId·viewId)를 바꾼다 (content_json은 finish가 다시 만든다) */
+export function remapDatabaseViews(doc: Y.Doc, remap: Map<string, string>): number {
+  let n = 0;
+  const walk = (parent: Y.XmlFragment | Y.XmlElement) => {
+    for (const c of parent.toArray()) {
+      if (!(c instanceof YXmlElement)) continue;
+      if (c.nodeName === 'databaseView') {
+        for (const attr of ['databaseId', 'viewId'] as const) {
+          const v = c.getAttribute(attr);
+          const to = typeof v === 'string' ? remap.get(v.toLowerCase()) : undefined;
+          if (to) {
+            c.setAttribute(attr, to);
+            n++;
+          }
+        }
+      } else walk(c);
+    }
+  };
+  doc.transact(() => walk(doc.getXmlFragment(YDOC_FIELDS.content)));
+  return n;
 }
 
 export async function insertPage(

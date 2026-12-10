@@ -23,6 +23,7 @@
   "text.page-link-underline": "#4A6177",
   "text.danger": "#F28B8E",
   "border.default": "#1F3549",
+  "border.focus-selected": "{blue.300}",
   "border.strong": "#7F94AA",
   "border.floating": "#56728C",
   "border.comment-active": "{amber.500}",

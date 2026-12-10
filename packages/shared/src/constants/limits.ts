@@ -14,9 +14,9 @@ export const TIMINGS = {
   heartbeatMissLimit: 2,
   /** RT-03 events 보관 48시간 */
   eventRetentionMs: 48 * 60 * 60_000,
-  /** 04 §6.3 저장 디바운스 2초, 최대 10초 */
+  /** 04 §6.3 저장 디바운스 2초, 최대 2초 (COL-05 강제 종료 손실 2초 이내 — 계속 편집해도 2초마다 저장, 안정화 측정 09 §11) */
   collabStoreDebounceMs: 2_000,
-  collabStoreMaxDebounceMs: 10_000,
+  collabStoreMaxDebounceMs: 2_000,
   /** 04 §5.2 제목 변경 저장 300ms */
   collabTitleDebounceMs: 300,
   /** COL-07 권한 재평가 목표 5초 */

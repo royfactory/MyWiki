@@ -59,7 +59,7 @@ import type { DbPropertyType } from '@libro/shared';
 // 적용된 필터는 탭 아래 칩 줄(bg.mention). 편집 미만은 임시 적용 + "초기화" (DB-05)
 
 const ctrl =
-  'inline-flex h-7 items-center gap-1 rounded-sm px-2 text-sm text-secondary hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-focus aria-expanded:bg-muted';
+  'inline-flex h-7 items-center gap-1 rounded-sm px-2 text-ui-body text-secondary hover:bg-muted hover:text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-expanded:bg-muted';
 
 export const visibleProps = (db: DatabaseDto, cfg: ViewConfig): DbPropertyDto[] => {
   const title = db.properties.find((p) => p.type === 'title');
@@ -207,14 +207,15 @@ export function ViewTabs({
                 }}
                 data-view-tab={v.id}
                 className={cn(
-                  'inline-flex h-8 items-center gap-1.5 border-b-2 px-2 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+                  'relative inline-flex h-8 items-center gap-1.5 px-2 text-ui-body focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+                  // 06 §5.6 현재 탭 아래 2px text.primary (글자색 그대로 = bg-current)
                   selected
-                    ? 'border-[var(--text-primary)] font-semibold text-primary'
-                    : 'border-transparent text-secondary hover:text-primary',
+                    ? 'font-semibold text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-current'
+                    : 'text-secondary hover:text-primary',
                 )}
               >
                 <Icon size={14} aria-hidden strokeWidth={1.75} />
-                <span className="max-w-[160px] truncate">{v.name}</span>
+                <span className="max-w-40 truncate">{v.name}</span>
               </button>
               {db.canEdit && selected && (
                 <Menu
@@ -422,7 +423,7 @@ function ConditionValue({
       onKeyDown={(e) => {
         if (!composing(e) && e.key === 'Enter') push();
       }}
-      className="h-8 min-w-0 flex-1 rounded-sm border border-line-strong bg-canvas px-2 text-sm focus-visible:outline-2 focus-visible:outline-focus"
+      className="h-8 min-w-0 flex-1 rounded-sm border border-line-strong bg-canvas px-2 text-ui-body focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
     />
   );
 }
@@ -441,7 +442,8 @@ function ConditionRow({
   const prop = db.properties.find((p) => p.id === cond.propertyId) ?? db.properties[0]!;
   const ops = FILTER_OPERATORS[prop.type];
   return (
-    <div className="flex items-center gap-1.5">
+    // H9 좁은 화면(767px 이하)은 속성·조건 / 값·삭제 두 줄
+    <div className="flex flex-wrap items-center gap-1.5 md:flex-nowrap">
       <Select
         label={t('db.filterProperty')}
         hideLabel
@@ -455,7 +457,7 @@ function ConditionRow({
             value: np.type === 'checkbox' ? true : null,
           });
         }}
-        className="w-[120px] shrink-0"
+        className="w-30 shrink-0"
       />
       <Select
         label={t('db.filterOperator')}
@@ -470,12 +472,12 @@ function ConditionRow({
             value: NO_VALUE.includes(op) ? null : (cond.value ?? null),
           });
         }}
-        className="w-[120px] shrink-0"
+        className="w-30 shrink-0"
       />
       <ConditionValue prop={prop} cond={cond} onChange={(value) => onChange({ ...cond, value })} />
       <IconButton
         size={24}
-        label={t('db.filterRemove')}
+        label={t('db.filterRemoveNamed', { name: prop.name })}
         icon={<X size={14} aria-hidden />}
         onClick={onRemove}
       />
@@ -502,7 +504,7 @@ function OpSelect({
         { value: 'or', label: t('db.filterOr') },
       ]}
       onChange={(e) => onChange(e.target.value as 'and' | 'or')}
-      className="w-[72px] shrink-0"
+      className="w-20 shrink-0"
     />
   );
 }
@@ -539,11 +541,11 @@ export function FilterEditor({
   };
   const full = f.conditions.length >= DB_LIMITS.filterConditionsMax;
   return (
-    <div className="flex w-[520px] max-w-[calc(100vw-32px)] flex-col gap-2 p-3">
-      {!f.conditions.length && <p className="text-sm text-tertiary">{t('db.filterEmpty')}</p>}
+    <div className="flex w-130 max-w-viewport flex-col gap-2 p-3">
+      {!f.conditions.length && <p className="text-ui-body text-tertiary">{t('db.filterEmpty')}</p>}
       {f.conditions.map((c, i) => (
         <div key={i} className="flex items-start gap-1.5">
-          <div className="w-[72px] shrink-0 pt-1 text-sm text-secondary">
+          <div className="w-18 shrink-0 pt-1 text-ui-body text-secondary">
             {i === 0 ? (
               t('db.filterWhere')
             ) : i === 1 ? (
@@ -561,7 +563,7 @@ export function FilterEditor({
               <div className="flex flex-col gap-1.5 rounded-sm border border-line bg-subtle p-2">
                 {c.conditions.map((sc, j) => (
                   <div key={j} className="flex items-center gap-1.5">
-                    <span className="w-[56px] shrink-0 text-xs text-secondary">
+                    <span className="w-14 shrink-0 text-ui-caption text-secondary">
                       {j === 0 ? (
                         t('db.filterWhere')
                       ) : j === 1 ? (
@@ -615,7 +617,7 @@ export function FilterEditor({
                       ),
                     )
                   }
-                  className="flex h-7 items-center gap-1 self-start rounded-sm px-1.5 text-xs text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+                  className="flex h-7 items-center gap-1 self-start rounded-sm px-1.5 text-ui-caption text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <Plus size={12} aria-hidden />
                   {t('db.filterAdd')}
@@ -687,11 +689,12 @@ export function SortEditor({
   onChange: (s: ViewSort[]) => void;
 }) {
   const unused = db.properties.filter((p) => !sorts.some((s) => s.propertyId === p.id));
+  const nameOf = (id: string) => db.properties.find((p) => p.id === id)?.name ?? '';
   return (
-    <div className="flex w-[380px] flex-col gap-2 p-3">
-      {!sorts.length && <p className="text-sm text-tertiary">{t('db.sortEmpty')}</p>}
+    <div className="flex w-95 max-w-viewport flex-col gap-2 p-3">
+      {!sorts.length && <p className="text-ui-body text-tertiary">{t('db.sortEmpty')}</p>}
       {sorts.map((s, i) => (
-        <div key={s.propertyId} className="flex items-center gap-1.5">
+        <div key={s.propertyId} className="flex flex-wrap items-center gap-1.5 md:flex-nowrap">
           <Select
             label={t('db.sortProperty')}
             hideLabel
@@ -715,11 +718,11 @@ export function SortEditor({
             onChange={(e) =>
               onChange(sorts.map((x, k) => (k === i ? { ...x, dir: e.target.value as 'asc' } : x)))
             }
-            className="w-[110px] shrink-0"
+            className="w-27.5 shrink-0"
           />
           <IconButton
             size={24}
-            label={t('db.moveUp')}
+            label={t('db.moveUpNamed', { name: nameOf(s.propertyId) })}
             icon={<ArrowUp size={13} aria-hidden />}
             disabled={i === 0}
             onClick={() => {
@@ -730,7 +733,7 @@ export function SortEditor({
           />
           <IconButton
             size={24}
-            label={t('db.sortRemove')}
+            label={t('db.sortRemoveNamed', { name: nameOf(s.propertyId) })}
             icon={<X size={14} aria-hidden />}
             onClick={() => onChange(sorts.filter((_, k) => k !== i))}
           />
@@ -747,7 +750,9 @@ export function SortEditor({
         {t('db.sortAdd')}
       </Button>
       {sorts.length >= DB_LIMITS.sortsMax && (
-        <p className="text-xs text-tertiary">{t('db.sortMax', { n: DB_LIMITS.sortsMax })}</p>
+        <p className="text-ui-caption text-tertiary">
+          {t('db.sortMax', { n: DB_LIMITS.sortsMax })}
+        </p>
       )}
     </div>
   );
@@ -826,8 +831,8 @@ export function PropertiesEditor({
     }
   };
   return (
-    <div className="flex w-[320px] flex-col gap-2 p-3">
-      <p className="text-xs font-semibold text-tertiary">
+    <div className="flex w-80 flex-col gap-2 p-3">
+      <p className="text-ui-caption font-semibold text-tertiary">
         {board ? t('db.cardProps') : t('db.shownProps')}
       </p>
       <ul className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
@@ -837,7 +842,7 @@ export function PropertiesEditor({
           return (
             <li key={p.id} className="flex h-8 items-center gap-1.5 rounded-sm px-1 hover:bg-muted">
               <Icon size={14} aria-hidden className="shrink-0 text-tertiary" />
-              <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
+              <span className="min-w-0 flex-1 truncate text-ui-body">{p.name}</span>
               {on && (
                 <>
                   <IconButton
@@ -869,7 +874,7 @@ export function PropertiesEditor({
       </ul>
       {db.canEdit && db.properties.length < DB_LIMITS.propertiesMax && (
         <div className="flex flex-col gap-1.5 border-t border-line pt-2">
-          <p className="text-xs font-semibold text-tertiary">{t('db.propertyAdd')}</p>
+          <p className="text-ui-caption font-semibold text-tertiary">{t('db.propertyAdd')}</p>
           <div className="flex gap-1.5">
             <Input
               label={t('db.propertyName')}
@@ -889,7 +894,7 @@ export function PropertiesEditor({
               value={type}
               options={typeOptions()}
               onChange={(e) => setType(e.target.value as DbPropertyType)}
-              className="w-[110px]"
+              className="w-27.5"
             />
           </div>
           <Button size="sm" variant="primary" disabled={!name.trim()} onClick={() => void create()}>
@@ -903,7 +908,7 @@ export function PropertiesEditor({
             type="button"
             aria-expanded={showDeleted}
             onClick={() => setShowDeleted((s) => !s)}
-            className="flex h-7 w-full items-center gap-1.5 rounded-sm px-1 text-sm text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+            className="flex h-7 w-full items-center gap-1.5 rounded-sm px-1 text-ui-body text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
           >
             <Trash2 size={14} aria-hidden />
             {t('db.deletedProps')}
@@ -911,13 +916,13 @@ export function PropertiesEditor({
           {showDeleted && (
             <ul className="mt-1 flex flex-col gap-0.5">
               {deleted.data?.length === 0 && (
-                <li className="px-1 text-xs text-tertiary">{t('db.deletedPropsEmpty')}</li>
+                <li className="px-1 text-ui-caption text-tertiary">{t('db.deletedPropsEmpty')}</li>
               )}
               {deleted.data?.map((p) => (
                 <li key={p.id} className="flex h-8 items-center gap-1.5 px-1">
-                  <span className="min-w-0 flex-1 truncate text-sm">
+                  <span className="min-w-0 flex-1 truncate text-ui-body">
                     {p.name}
-                    <span className="ml-1 text-xs text-tertiary">
+                    <span className="ml-1 text-ui-caption text-tertiary">
                       {t('db.restorableUntil', { date: formatDate(p.restorableUntil) })}
                     </span>
                   </span>
@@ -958,6 +963,13 @@ export function ViewToolbarControls({
   onSearch: (q: string) => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(!!search);
+  const searchBtn = useRef<HTMLButtonElement>(null);
+  // M11 검색을 닫으면 검색 버튼으로 돌아간다
+  const closeSearch = () => {
+    onSearch('');
+    setSearchOpen(false);
+    requestAnimationFrame(() => searchBtn.current?.focus());
+  };
   const nFilter = cfg.filter?.conditions.length ?? 0;
   const nSort = cfg.sorts?.length ?? 0;
   const groupTypes = view.type === 'board' ? BOARD_GROUP_TYPES : TABLE_GROUP_TYPES;
@@ -1001,11 +1013,15 @@ export function ViewToolbarControls({
         trigger={
           <button type="button" className={cn(ctrl, groupVal && 'text-link')}>
             <Layers size={14} aria-hidden />
-            {t('db.group')}
+            {groupVal
+              ? t('db.groupNamed', {
+                  name: db.properties.find((p) => p.id === groupVal)?.name ?? '',
+                })
+              : t('db.group')}
           </button>
         }
       >
-        <div className="w-[260px] p-3">
+        <div className="w-65 max-w-viewport p-3">
           <Select
             label={view.type === 'board' ? t('db.boardGroupBy') : t('db.groupBy')}
             value={groupVal}
@@ -1045,21 +1061,22 @@ export function ViewToolbarControls({
             onChange={(e) => onSearch(e.target.value)}
             onKeyDown={(e) => {
               if (!composing(e) && e.key === 'Escape') {
-                onSearch('');
-                setSearchOpen(false);
+                e.preventDefault();
+                closeSearch();
               }
             }}
-            className="h-7 w-[160px] rounded-sm border border-line-strong bg-canvas px-2 text-sm focus-visible:outline-2 focus-visible:outline-focus"
+            className="h-7 w-40 rounded-sm border border-line-strong bg-canvas px-2 text-ui-body focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
           />
           <IconButton
             size={24}
             label={t('db.searchClose')}
             icon={<X size={14} aria-hidden />}
-            onClick={() => (onSearch(''), setSearchOpen(false))}
+            onClick={closeSearch}
           />
         </div>
       ) : (
         <IconButton
+          ref={searchBtn}
           size={28}
           label={t('db.search')}
           icon={<Search size={15} aria-hidden />}
@@ -1091,7 +1108,7 @@ export function FilterChips({
             trigger={
               <button
                 type="button"
-                className="inline-flex h-6 max-w-[280px] items-center rounded-xs bg-mention px-2 text-xs text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                className="inline-flex h-6 max-w-70 items-center rounded-xs bg-mention px-2 text-ui-caption text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
               >
                 <span className="truncate">
                   {isGroup(c)

@@ -14,6 +14,7 @@ import {
 import { BlockIcon } from '../icons.js';
 import { MENU_ITEM, MENU_ITEM_ACTIVE } from '../announce.js';
 import type { Translate } from '../messages.js';
+import { menuHost } from '../menu-host.js';
 
 // BLK-02 슬래시 명령: 빈 줄이나 공백 뒤 `/` → 블록 메뉴. ↑↓ 고르기, Enter 넣기, Esc 닫기,
 // 일치 없음 + 공백 2번이면 닫는다. 한글 조합 중(isComposing)에는 Enter가 항목을 고르지 않는다.
@@ -103,7 +104,7 @@ export const SlashCommand = Extension.create<SlashOptions>({
               const el = renderer.element as HTMLElement;
               el.style.position = 'absolute';
               el.style.zIndex = '50';
-              document.body.appendChild(el);
+              menuHost(p.editor.view.dom).appendChild(el);
               unmount = p.mount(el);
             },
             onUpdate: (p) => {

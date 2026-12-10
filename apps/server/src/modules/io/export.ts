@@ -42,8 +42,29 @@ export interface ExportResult {
 
 const UNTITLED = '제목 없음';
 
+/** 내보내기 문구 (내보낸 사람의 언어, users.locale 없으면 ko) */
+export const EXPORT_LABELS = {
+  ko: { untitled: '제목 없음', inaccessible: '접근할 수 없는 페이지', image: '이미지' },
+  en: { untitled: 'Untitled', inaccessible: 'Page not available', image: 'Image' },
+} as const;
+export type ExportLang = keyof typeof EXPORT_LABELS;
+
+/** 내보낸 사람의 언어·프로필 시간대 (users.locale·timezone, 없으면 ko·Asia/Seoul) */
+export async function exporterLocale(
+  d: Pick<ExportDeps, 'db'>,
+  userId: string,
+): Promise<{ lang: ExportLang; timeZone: string }> {
+  const { rows } = await d.db.execute<{ locale: string | null; timezone: string | null }>(
+    sql`SELECT locale, timezone FROM users WHERE id = ${userId}`,
+  );
+  return {
+    lang: rows[0]?.locale === 'en' ? 'en' : 'ko',
+    timeZone: rows[0]?.timezone || 'Asia/Seoul',
+  };
+}
+
 /** 파일·폴더 이름으로 쓸 수 있게 (경로 문자·제어 문자 제거, 100자) */
-export function safeName(title: string): string {
+export function safeName(title: string, fallback: string = UNTITLED): string {
   const s = title
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, '_')
@@ -52,7 +73,7 @@ export function safeName(title: string): string {
     .replace(/^\.+/, '_')
     .slice(0, 100)
     .trim();
-  return s || UNTITLED;
+  return s || fallback;
 }
 
 /** 내보낼 페이지 목록: 루트 + (하위 포함이면) 지금 볼 수 있는 하위. 트리 순서(부모 먼저, 형제는 sort_key) */
@@ -160,6 +181,7 @@ export async function exportMarkdown(
   onProgress: (pct: number) => Promise<void>,
 ): Promise<ExportResult> {
   const ws = actor.workspaceId;
+  const L = EXPORT_LABELS[(await exporterLocale(d, actor.userId)).lang];
   const pages = await listExportPages(
     d,
     actor,
@@ -174,15 +196,16 @@ export async function exportMarkdown(
   const assign = (pid: string | null, dir: string) => {
     const used = new Set<string>();
     for (const p of kids.get(pid) ?? []) {
-      let name = safeName(p.title);
-      for (let i = 2; used.has(name.toLowerCase()); i++) name = `${safeName(p.title)} (${i})`;
+      let name = safeName(p.title, L.untitled);
+      for (let i = 2; used.has(name.toLowerCase()); i++)
+        name = `${safeName(p.title, L.untitled)} (${i})`;
       used.add(name.toLowerCase());
       pathOf.set(p.id, posix.join(dir, `${name}.md`));
       assign(p.id, posix.join(dir, name));
     }
   };
   assign(null, '');
-  const titles = new Map(pages.map((p) => [p.id, p.title || UNTITLED]));
+  const titles = new Map(pages.map((p) => [p.id, p.title || L.untitled]));
   const outFiles = new Map<string, Uint8Array | string>();
   const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
   let written = 0;
@@ -234,7 +257,7 @@ export async function exportMarkdown(
       pageHref,
       fileHref: (id) => fileHref.get(id) ?? `${d.appUrl}p/${p.id}`,
     });
-    outFiles.set(here, `# ${p.title || UNTITLED}\n\n${md}`);
+    outFiles.set(here, `# ${p.title || L.untitled}\n\n${md}`);
     written++;
   }
   if (!written) throw new IoFailure('IO_PAGE_UNAVAILABLE', '페이지를 볼 수 없습니다');
@@ -275,6 +298,8 @@ export async function exportPdf(
   onProgress: (pct: number) => Promise<void>,
 ): Promise<ExportResult> {
   const ws = actor.workspaceId;
+  const { lang, timeZone } = await exporterLocale(d, actor.userId);
+  const L = EXPORT_LABELS[lang];
   const pages = await listExportPages(
     d,
     actor,
@@ -282,7 +307,7 @@ export async function exportPdf(
     opts.includeChildren,
     IO_LIMITS.pdfPagesMax,
   );
-  const titles = new Map(pages.map((p) => [p.id, p.title || UNTITLED]));
+  const titles = new Map(pages.map((p) => [p.id, p.title || L.untitled]));
   const sections: PdfSection[] = [];
   let imageBytes = 0;
   for (const [i, p] of pages.entries()) {
@@ -322,11 +347,13 @@ export async function exportPdf(
         const { rows } = await d.db.execute<{ title: string }>(
           sql`SELECT title FROM pages WHERE workspace_id = ${ws} AND id = ${id}`,
         );
-        extra.set(id, rows[0]?.title || UNTITLED);
+        extra.set(id, rows[0]?.title || L.untitled);
       }
     sections.push({
-      title: p.title || UNTITLED,
+      title: p.title || L.untitled,
       html: renderPrintHtml(page.content_json, {
+        lang,
+        labels: L,
         imageSrc: (id) => src.get(id) ?? null,
         pageTitle: title,
         pageHref: (id) => `${d.appUrl}p/${id}`,
@@ -340,6 +367,8 @@ export async function exportPdf(
     orientation: opts.orientation,
     exportedBy,
     exportedAt: new Date(),
+    lang,
+    timeZone,
   });
   await onProgress(70);
   let pdf: Uint8Array;

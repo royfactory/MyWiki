@@ -7,6 +7,7 @@ import { Calendar, FileText } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import { MENU_ITEM, MENU_ITEM_ACTIVE } from '../announce.js';
 import type { EditorLang, Translate } from '../messages.js';
+import { menuHost } from '../menu-host.js';
 
 // LINK-01~03 `@` 통합 자동완성(사람·페이지·날짜)과 `[[` 페이지 링크. 06 §5.3 폭 320px, 그룹(사람·페이지·날짜), 사람 행 아바타 24px + 이름 + 부서
 // 볼 수 없는 사람(canView:false)은 "이 페이지를 볼 수 없습니다 · 공유하기" 안내를 붙인다(공유 대화상자는 M3)
@@ -171,7 +172,7 @@ function makePlugin(editor: Editor, o: MentionSuggestOptions, mode: 'mention' | 
           const el = renderer.element as HTMLElement;
           el.style.position = 'absolute';
           el.style.zIndex = '50';
-          document.body.appendChild(el);
+          menuHost(p.editor.view.dom).appendChild(el);
           unmount = p.mount(el);
         },
         onUpdate: (p) => {

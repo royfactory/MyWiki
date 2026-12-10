@@ -1,14 +1,9 @@
 import { posix } from 'node:path';
 import type { JSONContent } from '@libro/editor';
 import { uuidv7 } from 'uuidv7';
-import type { HtmlImportHooks, ImportFileRef } from './convert/html-import.js';
-import { collectHtmlRefs, markTaskLists } from './convert/html-import.js';
-import {
-  leadingHeading,
-  markdownToDoc,
-  markdownToHtml,
-  stripFrontMatter,
-} from './convert/markdown-import.js';
+import type { ImportFileRef } from './convert/html-import.js';
+import type { ConvertMode, DocTables, ImageResult, LinkResult } from './convert/convert-tasks.js';
+import { leadingHeading, stripFrontMatter } from './convert/markdown-import.js';
 import {
   cleanTitle,
   isRasterImage,
@@ -70,17 +65,17 @@ async function ensureUploaded(c: Ctx, path: string) {
   return ref;
 }
 
-/** 본문 HTML의 참조를 먼저 올리고(비동기) 동기 훅을 만든다 */
+/** 본문 HTML의 참조를 먼저 모아(worker) 올리고, 참조별 결과를 표로 만든다 */
 export async function prepareHooks(
   c: Ctx,
   html: string,
   baseDir: string,
   where: string,
-  transform?: HtmlImportHooks['transform'],
+  mode: ConvertMode,
   /** 링크 대상 경로 → 페이지 ID 찾기 (Confluence는 .html 경로) */
   pageOf: (path: string) => string | undefined = (p) => c.pageIds.get(p),
-): Promise<HtmlImportHooks> {
-  const refs = collectHtmlRefs(html, transform);
+): Promise<{ tables: DocTables; refs: { images: string[]; links: string[] } }> {
+  const refs = await c.s.convert('collectRefs', html, mode);
   const local = (r: string) => !SCHEME.test(r) && !r.startsWith('//') && !r.startsWith('#');
   for (const src of refs.images.filter(local)) {
     const p = resolveRef(baseDir, src);
@@ -90,39 +85,44 @@ export async function prepareHooks(
     const p = resolveRef(baseDir, href);
     if (p && c.files.has(p) && !pageOf(p) && !isMd(p)) await ensureUploaded(c, p);
   }
-  return {
-    transform,
-    image: (src) => {
-      if (/^https?:\/\//i.test(src)) {
-        c.s.warn('external_image', src);
-        return { href: src };
-      }
-      if (!local(src)) return null;
-      const p = resolveRef(baseDir, src);
-      const ref = p ? c.uploaded.get(p) : undefined;
-      if (!ref) {
-        if (!p || !c.files.has(p)) c.s.warn('missing_target', `${where}: ${src}`);
-        return null;
-      }
-      // 래스터가 아니면(SVG 등) 본문 끝 첨부 블록으로
-      return isRasterImage(ref.mime ?? '') ? { fileId: ref.fileId } : { file: ref };
-    },
-    link: (href) => {
-      if (!local(href)) return { href };
-      const p = resolveRef(baseDir, href);
-      const page = p ? pageOf(p) : undefined;
-      if (page) return { href: `/p/${page}` };
-      const ref = p ? c.uploaded.get(p) : undefined;
-      if (ref) return { file: ref };
-      c.s.warn('missing_target', `${where}: ${href}`);
+  const image = (src: string): ImageResult => {
+    if (/^https?:\/\//i.test(src)) {
+      c.s.warn('external_image', src);
+      return { href: src };
+    }
+    if (!local(src)) return null;
+    const p = resolveRef(baseDir, src);
+    const ref = p ? c.uploaded.get(p) : undefined;
+    if (!ref) {
+      if (!p || !c.files.has(p)) c.s.warn('missing_target', `${where}: ${src}`);
       return null;
+    }
+    // 래스터가 아니면(SVG 등) 본문 끝 첨부 블록으로
+    return isRasterImage(ref.mime ?? '') ? { fileId: ref.fileId } : { file: ref };
+  };
+  const link = (href: string): LinkResult => {
+    if (!local(href)) return { href };
+    const p = resolveRef(baseDir, href);
+    const page = p ? pageOf(p) : undefined;
+    if (page) return { href: `/p/${page}` };
+    const ref = p ? c.uploaded.get(p) : undefined;
+    if (ref) return { file: ref };
+    c.s.warn('missing_target', `${where}: ${href}`);
+    return null;
+  };
+  return {
+    refs,
+    tables: {
+      images: refs.images.map((src) => [src, image(src)]),
+      links: refs.links.map((href) => [href, link(href)]),
     },
   };
 }
 
 async function mdDoc(c: Ctx, body: string, baseDir: string, where: string): Promise<JSONContent> {
-  const hooks = await prepareHooks(c, markdownToHtml(body), baseDir, where, markTaskLists);
-  const r = markdownToDoc(body, { image: hooks.image, link: hooks.link });
+  const html = await c.s.convert('mdHtml', body);
+  const { tables } = await prepareHooks(c, html, baseDir, where, 'markdown');
+  const r = await c.s.convert('toDoc', html, 'markdown', tables);
   c.s.noteRemoved(r.removed, where);
   return r.doc;
 }

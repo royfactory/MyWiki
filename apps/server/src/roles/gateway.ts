@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { Redis } from 'ioredis';
 import { handleOpsRequest } from '../common/infra/ops-http.js';
+import { gatewayConnections, installRoleMetrics, redisErrors } from '../common/metrics/metrics.js';
 import { PermissionService } from '../common/permission/permission.service.js';
 import { Gateway } from '../realtime/gateway/gateway.js';
 import type { RoleContext } from './context.js';
@@ -15,6 +16,7 @@ export async function createGatewayServer(
       version,
       conn: connections,
       basePrefixes: config.basePrefixes,
+      metricsToken: config.LIBRO_METRICS_TOKEN,
     })
       .then((handled) => {
         if (!handled && !res.headersSent) res.writeHead(404).end();
@@ -22,7 +24,7 @@ export async function createGatewayServer(
       .catch(() => res.writeHead(500).end());
   });
   const subscriber = new Redis(config.LIBRO_REDIS_URL, { maxRetriesPerRequest: null });
-  subscriber.on('error', () => {});
+  subscriber.on('error', () => redisErrors.inc({ client: 'subscriber' }));
   const gateway = new Gateway({
     db: connections.db,
     redis: connections.redis,
@@ -35,6 +37,8 @@ export async function createGatewayServer(
     ...opts,
   });
   await gateway.attach(server);
+  installRoleMetrics('gateway', version, connections.pool);
+  gatewayConnections.setCollector(() => [[{}, gateway.connectionCount]]);
   const close = async () => {
     await gateway.close();
     server.closeAllConnections();

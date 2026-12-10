@@ -29,7 +29,7 @@ test.describe('WS-01 워크스페이스', () => {
     await page.getByRole('button', { name: '워크스페이스 메뉴' }).click();
     const menu = page.getByRole('menu', { name: '워크스페이스 메뉴' });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveText(['설정', '로그아웃']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['설정', '내 작업', '로그아웃']); // '내 작업'(IO-06) 추가
     await expect(menu.getByText(/워크스페이스 (전환|추가)|switch workspace/i)).toHaveCount(0);
   });
 });
@@ -249,7 +249,8 @@ test.describe('WS-03 팀스페이스 멤버', () => {
       await expect.poll(names).toEqual([first, ...before.slice(2)]);
       await expect(page.getByRole('button', { name: '숨긴 팀스페이스 1개' })).toBeVisible();
       await page.getByRole('button', { name: '숨긴 팀스페이스 1개' }).click();
-      await tree.getByRole('treeitem', { name: second, exact: true }).getByRole('button', { name: `팀스페이스 메뉴: ${second}` }).click();
+      // 숨긴 항목은 "이름 (숨김)"으로 보인다
+      await tree.getByRole('treeitem', { name: `${second} (숨김)`, exact: true }).getByRole('button', { name: `팀스페이스 메뉴: ${second}` }).click();
       await page.getByRole('menuitem', { name: '사이드바에 다시 보이기' }).click();
       await expect(tree.getByRole('treeitem', { name: second, exact: true })).toBeVisible();
     } finally {

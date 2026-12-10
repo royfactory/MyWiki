@@ -35,7 +35,15 @@ const IMPORT_TYPES: ImportType[] = [
 
 type Target = { mode: 'new'; location: PageLocation } | { mode: 'append'; db: DatabaseDto };
 
-export function CsvImportDialog({ target, onClose }: { target: Target; onClose: () => void }) {
+export function CsvImportDialog({
+  open = true,
+  target,
+  onClose,
+}: {
+  open?: boolean;
+  target: Target;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const toast = useToast();
@@ -175,8 +183,9 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
   const busy = step === 'uploading' || step === 'importing';
   return (
     <Dialog
-      open
-      onOpenChange={(o) => !o && step !== 'job' && onClose()}
+      open={open}
+      // 작업 중에 닫아도(X·Esc) 백그라운드에서 계속된다 (끝나면 알림)
+      onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={
         target.mode === 'new'
@@ -204,7 +213,7 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
       }
     >
       {error && (
-        <p role="alert" className="mb-3 text-sm text-danger">
+        <p role="alert" className="mb-3 text-ui-body text-danger">
           {error}
         </p>
       )}
@@ -220,16 +229,16 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
             accept=".csv,text/csv"
             disabled={step === 'uploading'}
             onChange={(e) => void pick(e.target.files?.[0])}
-            className="text-sm file:mr-3 file:h-8 file:rounded-sm file:border file:border-line-strong file:bg-canvas file:px-3 file:text-sm file:text-primary"
+            className="text-ui-body file:mr-3 file:h-8 file:rounded-sm file:border file:border-line-strong file:bg-canvas file:px-3 file:text-ui-body file:text-primary"
           />
           {step === 'uploading' && (
-            <p role="status" className="flex items-center gap-2 text-sm text-secondary">
+            <p role="status" className="flex items-center gap-2 text-ui-body text-secondary">
               <Spinner size={14} />
               {t('db.csvUploading')}
             </p>
           )}
           {step === 'pick' && (
-            <p className="flex items-center gap-1.5 text-xs text-tertiary">
+            <p className="flex items-center gap-1.5 text-ui-caption text-tertiary">
               <Upload size={12} aria-hidden />
               {t('db.csvLimits')}
             </p>
@@ -238,14 +247,14 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
       )}
       {(step === 'preview' || step === 'importing') && preview && (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-secondary">
+          <p className="text-ui-body text-secondary">
             {t('db.csvRows', { count: preview.rowCount })}
             {preview.rowCount > DB_LIMITS.csvSyncRowsMax && ` · ${t('db.csvWillBackground')}`}
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
+            <table className="w-full border-collapse text-ui-body">
               <thead>
-                <tr className="border-b border-line text-left text-xs text-secondary">
+                <tr className="border-b border-line text-left text-ui-caption text-secondary">
                   <th scope="col" className="py-1.5 pr-2 font-semibold">
                     {t('db.csvColumn')}
                   </th>
@@ -275,7 +284,7 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
                                 ),
                               )
                             }
-                            className="h-8 w-full min-w-[120px] rounded-sm border border-line-strong bg-canvas px-2 focus-visible:outline-2 focus-visible:outline-focus"
+                            className="h-8 w-full min-w-30 rounded-sm border border-line-strong bg-canvas px-2 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
                           />
                         ) : (
                           <span className="font-medium">{c.name}</span>
@@ -284,10 +293,11 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
                       <td className="py-1.5 pr-2">
                         {target.mode === 'new' ? (
                           <div className="flex flex-col gap-1">
-                            <label className="flex items-center gap-1.5 text-xs text-secondary">
+                            <label className="flex items-center gap-1.5 text-ui-caption text-secondary">
                               <input
                                 type="radio"
                                 name="csv-title"
+                                aria-label={t('db.csvTitleColumnNamed', { name: col.name })}
                                 checked={titleIndex === c.index}
                                 onChange={() => setTitleIndex(c.index)}
                               />
@@ -348,7 +358,7 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
                           />
                         )}
                       </td>
-                      <td className="py-1.5 text-xs text-tertiary">
+                      <td className="py-1.5 text-ui-caption text-tertiary">
                         <span className="line-clamp-2">{c.samples.join(' · ')}</span>
                       </td>
                     </tr>
@@ -361,7 +371,7 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
       )}
       {step === 'job' && (
         <div role="status" className="flex flex-col gap-2">
-          <p className="text-sm text-secondary">{t('db.csvJobRunning')}</p>
+          <p className="text-ui-body text-secondary">{t('db.csvJobRunning')}</p>
           <div
             role="progressbar"
             aria-label={t('db.csvProgress')}
@@ -376,7 +386,7 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
               className={
                 job?.progress === null || job?.progress === undefined
                   ? 'h-full w-1/3 animate-pulse rounded-full bg-action-primary'
-                  : 'h-full rounded-full bg-action-primary transition-[width]'
+                  : 'h-full rounded-full bg-action-primary transition-all'
               }
               style={
                 job?.progress !== null && job?.progress !== undefined
@@ -385,7 +395,7 @@ export function CsvImportDialog({ target, onClose }: { target: Target; onClose: 
               }
             />
           </div>
-          <p className="text-xs text-tertiary">{t('db.csvJobHint')}</p>
+          <p className="text-ui-caption text-tertiary">{t('db.csvJobHint')}</p>
         </div>
       )}
     </Dialog>

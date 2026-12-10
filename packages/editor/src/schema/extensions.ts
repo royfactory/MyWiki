@@ -57,8 +57,8 @@ export interface CreateExtensionsOptions {
   nodeViews?: Record<string, () => unknown>;
   /** 단순 표 열 너비 조절 (웹 편집기만) */
   tableResizable?: boolean;
-  /** 토글 버튼 접근 가능한 이름 (i18n, 웹 편집기만) */
-  labels?: { toggleOpen: string; toggleClose: string };
+  /** 토글 버튼 접근 가능한 이름 (i18n, 웹 편집기만) · 인라인 DB 정적 자리 표시 문구 */
+  labels?: { toggleOpen?: string; toggleClose?: string; database?: string };
 }
 
 /** BLK-05 블록 색: 텍스트 블록에 'red'(글자색) 또는 'red-bg'(배경색) */
@@ -123,7 +123,7 @@ export function createExtensions(options: CreateExtensionsOptions = {}): Extensi
     Image,
     FileBlock,
     Bookmark,
-    DatabaseView,
+    labels?.database ? DatabaseView.configure({ label: labels.database }) : DatabaseView,
     BlockColor,
     UniqueID.configure({
       attributeName: 'blockId',

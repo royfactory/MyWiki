@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
+import { RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { LogController } from 'fastify';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -15,6 +16,7 @@ import { lifecycle } from '../common/infra/lifecycle.js';
 import { resolveBasePrefix, rewriteUrl, stripBasePath } from '../common/infra/base-path.js';
 import { createStorage } from '../common/infra/providers.js';
 import { configureResponseValidation } from '../common/validation/respond.js';
+import { installRoleMetrics, observeHttp } from '../common/metrics/metrics.js';
 import { AVATAR_MAX_BYTES, AVATAR_MIME_TYPES, DB_LIMITS } from '@libro/shared';
 import type { RoleContext } from './context.js';
 import { ensureBuiltinTemplates } from '../modules/templates/templates.controller.js';
@@ -73,6 +75,8 @@ export async function createApiApp({ config, connections, version, logger }: Rol
       },
       'request',
     );
+    // 09 §4.2 라벨은 라우트 템플릿만 (맞는 경로가 없으면 unmatched)
+    observeHttp(req.method, req.routeOptions?.url, reply.statusCode, reply.elapsedTime);
     done();
   });
   fastify.addHook('onSend', (req, reply, payload, done) => {
@@ -105,7 +109,9 @@ export async function createApiApp({ config, connections, version, logger }: Rol
     hsts: false,
     referrerPolicy: { policy: 'no-referrer' },
   });
-  app.setGlobalPrefix('api/v1');
+  // 09 §4.2 /metrics는 운영 포트 규칙대로 포트 바로 아래 (LB가 넘기는 {base}api/* 밖)
+  app.setGlobalPrefix('api/v1', { exclude: [{ path: 'metrics', method: RequestMethod.GET }] });
+  installRoleMetrics('api', version, connections.pool);
   app.enableCors({ origin: config.allowedOrigins, credentials: true });
   return app;
 }

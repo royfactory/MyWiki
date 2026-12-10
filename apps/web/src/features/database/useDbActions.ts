@@ -16,7 +16,6 @@ import {
 } from '../../api/databases';
 import { qk } from '../../api/keys';
 import { errorText, t } from '../../i18n';
-import { useSession } from '../../stores/session';
 import { FOCUS_RESEND_MS, sendCellFocus, useViewOverrides } from './store';
 
 // DB-07 셀 쓰기(낙관적 → 실패하면 되돌리고 토스트), 행 추가·삭제, 보기 설정 저장(편집 미만은 임시)
@@ -151,7 +150,6 @@ export function useCellPresence(
   dbId: string,
   editing: { rowId: string; propertyId: string } | null,
 ) {
-  const me = useSession((s) => s.me);
   const key = editing ? `${editing.rowId}:${editing.propertyId}` : '';
   const last = useRef('');
   useEffect(() => {
@@ -160,12 +158,12 @@ export function useCellPresence(
       last.current = '';
       return;
     }
-    const send = () => sendCellFocus(dbId, { ...editing, name: me?.name ?? '' });
+    const send = () => sendCellFocus(dbId, editing);
     send();
     last.current = key;
     const h = setInterval(send, FOCUS_RESEND_MS);
     return () => clearInterval(h);
     // key가 같으면 같은 셀 (editing 객체가 새로 만들어져도 다시 보내지 않는다)
-  }, [dbId, key, me?.name]);
+  }, [dbId, key]);
   useEffect(() => () => void (last.current && sendCellFocus(dbId, null)), [dbId]);
 }

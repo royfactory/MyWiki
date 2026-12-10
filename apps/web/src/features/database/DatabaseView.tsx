@@ -11,7 +11,13 @@ import { Database, MoreHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../api/client';
-import { exportCsv, flattenRows, useDatabase, useRows } from '../../api/databases';
+import {
+  exportCsv,
+  flattenRows,
+  rememberDatabase,
+  useDatabase,
+  useRows,
+} from '../../api/databases';
 import { qk } from '../../api/keys';
 import { errorText, t } from '../../i18n';
 import { useJobs } from '../../lib/jobs';
@@ -40,16 +46,19 @@ export function DatabaseView({ databaseId, inline, viewId, onViewChange }: Datab
   const q = useDatabase(databaseId);
   useEffect(() => subscribePages([databaseId]), [databaseId]);
   useEffect(() => {
+    if (q.data && !q.data.isInline) rememberDatabase(databaseId);
+  }, [q.data, databaseId]);
+  useEffect(() => {
     wireCellFocus();
   }, []);
   if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403))
     return (
-      <div className="flex h-9 items-center gap-1.5 rounded-sm border border-line px-3 text-sm text-tertiary">
+      <div className="flex h-9 items-center gap-1.5 rounded-sm border border-line px-3 text-ui-body text-tertiary">
         <Database size={14} aria-hidden />
         {t('db.unavailable')}
       </div>
     );
-  if (q.isError) return <p className="text-sm text-danger">{errorText(q.error)}</p>;
+  if (q.isError) return <p className="text-ui-body text-danger">{errorText(q.error)}</p>;
   if (!q.data)
     return (
       <div aria-busy="true" className="flex flex-col gap-2 py-2">
@@ -61,7 +70,7 @@ export function DatabaseView({ databaseId, inline, viewId, onViewChange }: Datab
         <Skeleton width="100%" height={36} />
       </div>
     );
-  if (!q.data.views.length) return <p className="text-sm text-tertiary">{t('db.noViews')}</p>;
+  if (!q.data.views.length) return <p className="text-ui-body text-tertiary">{t('db.noViews')}</p>;
   return (
     <DatabaseBody
       db={q.data}
@@ -121,7 +130,7 @@ function DatabaseBody({
     const h = setTimeout(() => setSearchQ(search.trim()), 250);
     return () => clearTimeout(h);
   }, [search]);
-  const [csv, setCsv] = useState(false);
+  const [csv, setCsv] = useState({ open: false, n: 0 });
   const titleId = db.properties.find((p) => p.type === 'title')?.id ?? '';
   const overrides: ViewConfig | undefined = useMemo(() => {
     if (!temp && !searchQ) return undefined;
@@ -129,7 +138,7 @@ function DatabaseBody({
     const filter = withSearch(base.filter, titleId, searchQ);
     return { ...(temp ?? {}), ...(searchQ ? { filter: filter ?? null } : {}) };
   }, [temp, searchQ, view.config, titleId]);
-  const cfg: ViewConfig = { ...view.config, ...(temp ?? {}) };
+  const cfg: ViewConfig = useMemo(() => ({ ...view.config, ...(temp ?? {}) }), [view.config, temp]);
   const onConfig = (patch: Partial<ViewConfig>) => void actions.setViewConfig(view, patch);
   const select = (id: string) => {
     setViewId(id);
@@ -157,8 +166,8 @@ function DatabaseBody({
     ...(overrides ? { overrides } : {}),
     enabled: view.type === 'table',
   });
-  const flat = flattenRows(table.data);
-  const rowIds = flat.rows.map((r) => r.id);
+  const flat = useMemo(() => flattenRows(table.data), [table.data]);
+  const rowIds = useMemo(() => flat.rows.map((r) => r.id), [flat.rows]);
   const temporary = !!temp && Object.keys(temp).length > 0;
 
   return (
@@ -170,7 +179,7 @@ function DatabaseBody({
       {inline && (
         <Link
           to={`/p/${db.id}`}
-          className="mb-1 inline-flex items-center gap-1.5 self-start rounded-sm px-1 text-lg font-semibold text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+          className="mb-1 inline-flex items-center gap-1.5 self-start rounded-sm px-1 text-ui-title font-semibold text-primary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           {db.icon?.type === 'emoji' ? (
             <span aria-hidden>{db.icon.value}</span>
@@ -209,7 +218,7 @@ function DatabaseBody({
                     {
                       key: 'import',
                       label: t('db.csvImportAppendShort'),
-                      onSelect: () => setCsv(true),
+                      onSelect: () => setCsv((c) => ({ open: true, n: c.n + 1 })),
                     },
                   ]
                 : []),
@@ -240,7 +249,7 @@ function DatabaseBody({
       </div>
       <FilterChips db={db} cfg={cfg} onConfig={onConfig} />
       {temporary && !db.canEdit && (
-        <p className="py-1 text-xs text-tertiary">{t('db.temporaryHint')}</p>
+        <p className="py-1 text-ui-caption text-tertiary">{t('db.temporaryHint')}</p>
       )}
       {view.type === 'table' ? (
         <TableView
@@ -272,7 +281,14 @@ function DatabaseBody({
           />
         </div>
       )}
-      {csv && <CsvImportDialog target={{ mode: 'append', db }} onClose={() => setCsv(false)} />}
+      {csv.n > 0 && (
+        <CsvImportDialog
+          key={csv.n}
+          open={csv.open}
+          target={{ mode: 'append', db }}
+          onClose={() => setCsv((c) => ({ ...c, open: false }))}
+        />
+      )}
     </section>
   );
 }

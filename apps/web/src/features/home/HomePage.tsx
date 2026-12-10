@@ -5,13 +5,12 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useHome } from '../../api/personal';
 import { useBootstrap } from '../../api/queries';
-import { errorText, LOCALE, t } from '../../i18n';
+import { errorText, t } from '../../i18n';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { fmtDateTime } from '../../lib/format';
+import { pageTitleText } from '../../lib/pageTitle';
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  );
+const when = (iso: string) => fmtDateTime(iso);
 
 function PageCard({
   page,
@@ -36,7 +35,7 @@ function PageCard({
       )}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate">{page.title || t('page.untitled')}</span>
+          <span className="min-w-0 truncate">{pageTitleText(page)}</span>
           {badge}
         </span>
         {(meta || page.teamspace) && (

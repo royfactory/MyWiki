@@ -1,1 +1,0 @@
-{"version":3,"file":"lifecycle.js","sourceRoot":"","sources":["../../../src/common/infra/lifecycle.ts"],"names":[],"mappings":"AAAA,8CAA8C;AAC9C,IAAI,QAAQ,GAAG,KAAK,CAAC;AACrB,MAAM,CAAC,MAAM,SAAS,GAAG;IACvB,IAAI,QAAQ;QACV,OAAO,QAAQ,CAAC;IAClB,CAAC;IACD,aAAa;QACX,QAAQ,GAAG,IAAI,CAAC;IAClB,CAAC;IACD,KAAK;QACH,QAAQ,GAAG,KAAK,CAAC;IACnB,CAAC;CACF,CAAC"}

@@ -5,6 +5,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { ApiError } from '../../api/client';
 import { errorText, LOCALE, t, type MessageKey } from '../../i18n';
+import { fmtDateTime } from '../../lib/format';
 
 // IO-01~06 공용: 대화상자 상태, 진행 막대, 경고·오류 문구
 
@@ -61,8 +62,9 @@ const STATUS_KEY: Record<IoJobStatus, MessageKey> = {
 export const statusText = (s: IoJobStatus) => t(STATUS_KEY[s]);
 
 export function StatusBadge({ status }: { status: IoJobStatus }) {
+  // L9: 취소됨은 중립, 진행 중만 강조 색
   const tone =
-    status === 'done'
+    status === 'done' || status === 'canceled'
       ? 'bg-subtle text-primary'
       : status === 'failed'
         ? 'bg-subtle text-danger'
@@ -70,7 +72,7 @@ export function StatusBadge({ status }: { status: IoJobStatus }) {
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center rounded-xs px-1.5 text-ui-caption font-semibold',
+        'inline-flex h-5 items-center rounded-xs border border-line-floating px-1.5 text-ui-caption font-semibold',
         tone,
       )}
     >
@@ -102,23 +104,22 @@ export const fmtBytes = (n: number | null) => {
   if (n < 1024 * 1024) return `${nf.format(n / 1024)} KB`;
   return `${nf.format(n / 1024 / 1024)} MB`;
 };
-export const fmtTime = (iso: string | null) =>
-  iso
-    ? new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(
-        new Date(iso),
-      )
-    : '—';
+export const fmtTime = (iso: string | null) => (iso ? fmtDateTime(iso) : '—');
 
 /** 가져오기 결과 요약: 페이지 수·파일 수·경고(code별, 상세 펼치기)·권한 안내 */
 export function ImportReportView({ report }: { report: ImportReport }) {
+  const warnId = useId();
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-ui-body text-primary">
-        {t('io.result.summary', { pages: report.pageCount, files: report.fileCount })}
+        {t('io.result.summary', {
+          pages: t('io.result.pages', { count: report.pageCount }),
+          files: t('io.result.files', { count: report.fileCount }),
+        })}
       </p>
       {report.warnings.length > 0 && (
-        <section aria-labelledby="io-warn" className="flex flex-col gap-1">
-          <h3 id="io-warn" className="m-0 text-ui-body-sm font-semibold text-primary">
+        <section aria-labelledby={warnId} className="flex flex-col gap-1">
+          <h3 id={warnId} className="m-0 text-ui-body-sm font-semibold text-primary">
             {t('io.result.warnings')}
           </h3>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">

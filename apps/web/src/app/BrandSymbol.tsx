@@ -31,7 +31,7 @@ export function Wordmark({ label }: { label: string }) {
       aria-label={label}
     >
       <BrandSymbol size={32} />
-      <span aria-hidden className="text-[26px] leading-none font-bold tracking-[-0.02em]">
+      <span aria-hidden className="text-ui-wordmark leading-none font-bold tracking-[-0.02em]">
         SAE-A <span className="font-bold">Libro</span>
       </span>
     </div>

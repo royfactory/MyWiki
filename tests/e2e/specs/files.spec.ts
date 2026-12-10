@@ -173,7 +173,7 @@ test.describe('FILE-02 이미지 블록', () => {
   });
 
   test('FILE-02 너비 조절 핸들·정렬·캡션·라이트박스', async ({ page }) => {
-    await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `이미지UI ${uniq()}`);
+    const pid = (await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `이미지UI ${uniq()}`)).id;
     const chooser = page.waitForEvent('filechooser');
     await page.keyboard.type('/image');
     await page.getByRole('listbox', { name: '블록 추가' }).getByRole('option', { name: /^이미지/ }).click();
@@ -183,7 +183,8 @@ test.describe('FILE-02 이미지 블록', () => {
     await img.hover();
     await page.getByRole('button', { name: '오른쪽 정렬' }).click();
     await expect(body(page).locator('[data-align="right"]')).toHaveCount(1);
-    const handle = page.getByRole('slider', { name: '이미지 크기 조절' }).or(page.getByRole('separator', { name: '이미지 크기 조절' })).or(page.getByRole('button', { name: '이미지 크기 조절' })).first();
+    // 좌우 핸들 2개 — 오른쪽 핸들을 왼쪽으로 끌어 줄인다(이미 최대 폭일 수 있음)
+    const handle = page.getByRole('separator', { name: '이미지 크기 조절' }).last();
     await expect(handle).toBeVisible();
     const w0 = (await img.boundingBox())!.width;
     const hb = (await handle.boundingBox())!;
@@ -192,9 +193,10 @@ test.describe('FILE-02 이미지 블록', () => {
     await page.mouse.move(hb.x - 150, hb.y + hb.height / 2, { steps: 5 });
     await page.mouse.up();
     await expect.poll(async () => (await img.boundingBox())!.width).not.toBe(w0);
-    await body(page).getByText('캡션 추가').or(body(page).getByPlaceholder('캡션 추가')).first().click();
-    await page.keyboard.type('그림 설명');
-    await expect(body(page)).toContainText('그림 설명');
+    await body(page).getByPlaceholder('캡션 추가').first().fill('그림 설명');
+    await expect(body(page).getByPlaceholder('캡션 추가').first()).toHaveValue('그림 설명');
+    await body(page).getByPlaceholder('캡션 추가').first().press('Enter');
+    await expect.poll(async () => JSON.stringify(await stored(s, pid)), { timeout: 15_000 }).toContain('그림 설명');
     await img.hover();
     await page.getByRole('button', { name: '크게 보기' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();

@@ -46,6 +46,7 @@ import {
   UpdateViewBody,
   ViewMutationResponse,
   ViewOrderBody,
+  RowDetailResponse,
 } from '@libro/shared';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -135,6 +136,16 @@ export class DatabasesController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<DatabaseDto> {
     return respond(DatabaseDto, await this.dbs.dto(a, await this.dbs.page(a, id)));
+  }
+
+  @Perm('page.read', { page: 'params.id' })
+  @Get(':id/rows/:rowId')
+  async getRow(
+    @CurrentActor() a: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('rowId', ParseUUIDPipe) rowId: string,
+  ): Promise<RowDetailResponse> {
+    return respond(RowDetailResponse, await this.dbs.getRow(a, id, rowId));
   }
 
   @Perm('page.read', { page: 'params.id' })

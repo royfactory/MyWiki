@@ -81,7 +81,7 @@ test.describe('PAGE-01 페이지 생성', () => {
     const body = page.getByRole('textbox', { name: /본문$/ });
     await body.click();
     await page.keyboard.type('/page');
-    await page.getByRole('option', { name: /하위 페이지/ }).click();
+    await page.getByRole('option', { name: /^하위 페이지/ }).first().click();
     await expect.poll(async () => (await park.call('GET', `/teamspaces/${ts.id}/tree?parentId=${parent.id}`)).body.items.length).toBe(2);
   });
 
@@ -300,7 +300,7 @@ test.describe('PAGE-04 이동 · 정렬', () => {
     const tree = tsTree(page);
     await expect(item(tree, t2.name)).toBeVisible();
     await item(tree, p.title).locator('> div').first().dragTo(item(tree, t2.name).locator('> div').first());
-    const dlg = page.getByRole('dialog', { name: new RegExp(`'${p.title}' 옮기기`) });
+    const dlg = page.getByRole('dialog', { name: new RegExp(`['‘]${p.title}['’] 옮기기`) });
     await expect(dlg).toBeVisible();
     await expect(dlg).toContainText('다른 팀스페이스로 옮겨집니다');
     await expect(dlg).toContainText(`${prev.lostViewers}명이 더 이상 볼 수 없게 됩니다.`);
@@ -514,7 +514,13 @@ test.describe('PAGE-07 즐겨찾기 · 최근 · 홈', () => {
     const main = page.getByRole('main');
     for (const h of ['최근 방문', '내가 최근 편집', '나를 멘션']) await expect(main.getByRole('heading', { name: h })).toBeVisible();
     await expect(main.getByRole('region', { name: '최근 방문' }).getByRole('link').first()).toContainText('최근 51');
-    await expect(main.getByRole('heading', { name: /검토/ })).toBeVisible();
+    // 검토 기한 섹션은 항목이 있을 때 보인다 → 내가 검증자인 페이지를 만료 7일 전으로
+    const vp = ids[0]!;
+    await me.call('PUT', `/pages/${vp}/verification`, {});
+    psql(`UPDATE page_verifications SET expires_at = now() + interval '7 days' WHERE page_id='${vp}'`);
+    expect(((await me.call('GET', '/home')).body.reviewsDue as any[]).map((r) => r.page.id)).toContain(vp);
+    await page.reload();
+    await expect(main.getByRole('heading', { name: /검토 기한/ })).toBeVisible();
     await me.dispose();
   });
 

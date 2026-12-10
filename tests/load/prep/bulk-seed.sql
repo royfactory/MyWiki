@@ -98,15 +98,18 @@ SELECT np.id, ctx.ws, '\x0000'::bytea,
   FROM np, ctx;
 
 -- search_docs: bigm 색인은 다 넣은 뒤 다시 만든다 (한 번에 만드는 것이 훨씬 빠르다)
-DROP INDEX IF EXISTS search_docs_title_bigm;
-DROP INDEX IF EXISTS search_docs_body_bigm;
+DROP INDEX IF EXISTS search_docs_title_lower_bigm;
+DROP INDEX IF EXISTS search_docs_body_lower_bigm;
+DROP INDEX IF EXISTS pages_title_lower_bigm;
 INSERT INTO search_docs (page_id, workspace_id, teamspace_id, kind, title, body_text, block_offsets, block_ids,
                          created_by, editor_ids, inherit_path, boundary_page_id, owner_user_id)
 SELECT p.id, p.workspace_id, p.teamspace_id, 'page', p.title, np.body, '{0}', '{}', ctx.admin, ARRAY[ctx.admin],
        p.inherit_path, NULL, NULL
   FROM np JOIN pages p ON p.id = np.id, ctx;
-CREATE INDEX search_docs_title_bigm ON search_docs USING gin (title gin_bigm_ops);
-CREATE INDEX search_docs_body_bigm ON search_docs USING gin (body_text gin_bigm_ops);
+-- 0009와 같은 정의
+CREATE INDEX search_docs_title_lower_bigm ON search_docs USING gin (lower(title) gin_bigm_ops);
+CREATE INDEX search_docs_body_lower_bigm ON search_docs USING gin (lower(body_text) gin_bigm_ops);
+CREATE INDEX pages_title_lower_bigm ON pages USING gin (lower(title) gin_bigm_ops) WHERE deleted_at IS NULL;
 
 ANALYZE pages;
 ANALYZE page_documents;

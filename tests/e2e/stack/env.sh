@@ -36,9 +36,17 @@ export LIBRO_S3_BUCKET=libro-e2e
 export LIBRO_S3_ACCESS_KEY=libro-dev
 export LIBRO_S3_SECRET_KEY=libro-dev-secret
 export LIBRO_S3_REGION=us-east-1
-# 메일은 개발 Mailpit을 어지럽히지 않게 메모리 드라이버
-export LIBRO_MAIL_DRIVER=memory
+# 메일: 개발 Mailpit(SMTP 1026, API 8026)으로 보내 수신을 확인한다(NOTI-03). 받는 주소로 테스트별 구분
+export LIBRO_MAIL_DRIVER=smtp
+export LIBRO_SMTP_URL=smtp://localhost:1026
+export LIBRO_MAIL_FROM="세아리브로 E2E <no-reply@sae-a.test>"
+export LIBRO_E2E_MAILPIT_API=http://localhost:8026/api/v1
 export LIBRO_MAIL_ALLOWED_DOMAINS=sae-a.test,sae-a.com
-unset LIBRO_AUTH_OIDC_ISSUER LIBRO_AUTH_OIDC_CLIENT_ID LIBRO_AUTH_OIDC_CLIENT_SECRET
+# AUTH-02: 개발 mock-oauth(9180) 재사용
+export LIBRO_AUTH_OIDC_ISSUER=http://localhost:9180/default
+export LIBRO_AUTH_OIDC_CLIENT_ID=libro-dev
+export LIBRO_AUTH_OIDC_CLIENT_SECRET=libro-dev-secret
+export LIBRO_AUTH_OIDC_BLOCK_GUESTS=true
+export LIBRO_PDF_SANDBOX=false
 
 export LIBRO_E2E_BASE_URL="http://localhost:${LIBRO_PROXIED_PORT}${LIBRO_PROXIED_BASE_PATH}"

@@ -222,7 +222,7 @@ function ShareDialog({ pageId }: { pageId: string }) {
               ref={listRef}
               tabIndex={-1}
               aria-label={t('share.list')}
-              className="m-0 flex list-none flex-col rounded-sm p-0 outline-none focus-visible:outline-2 focus-visible:outline-focus"
+              className="m-0 flex list-none flex-col rounded-sm p-0 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
             >
               {a.entries.map((e, i) => (
                 <EntryRow

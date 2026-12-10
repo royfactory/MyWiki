@@ -113,6 +113,34 @@ describe('Menu', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: /복제/ }));
     expect(onSelect).toHaveBeenCalled();
   });
+  it('하나만 고르는 묶음은 menuitemradio + aria-checked, 고르면 onValueChange', async () => {
+    const onValueChange = vi.fn();
+    render(
+      <Menu
+        label="여는 방식"
+        trigger={<button type="button">방식</button>}
+        items={[
+          {
+            radio: '행 여는 방식',
+            value: 'side',
+            onValueChange,
+            options: [
+              { value: 'side', label: '옆 패널로 열기' },
+              { value: 'center', label: '가운데 창으로 열기' },
+            ],
+          },
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '방식' }));
+    expect(await screen.findByRole('group', { name: '행 여는 방식' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: '옆 패널로 열기' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '가운데 창으로 열기' }));
+    expect(onValueChange).toHaveBeenCalledWith('center');
+  });
 });
 
 describe('Dialog', () => {

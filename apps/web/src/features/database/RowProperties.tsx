@@ -4,12 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
   collectUsers,
+  fetchRow,
   findRow,
   patchPropertyLocal,
-  queryRows,
   updateProperty,
   useDatabase,
 } from '../../api/databases';
+import { ApiError } from '../../api/client';
 import { qk } from '../../api/keys';
 import { t } from '../../i18n';
 import { subscribePages } from '../../realtime/useRealtimeConnection';
@@ -22,41 +23,22 @@ import { useSession } from '../../stores/session';
 
 // DB-06 행 페이지 위 속성 목록: 라벨 160px text.secondary + 값. 값을 누르면 셀 편집기(표와 같다)
 
-/**
- * 행 값: 보기 캐시에 있으면 그것을, 없으면(행 페이지를 바로 연 경우) 첫 보기를 차례로 받아 찾는다.
- * 행 하나를 받는 API가 없다 (계약 부족으로 보고) — 최대 2,000행까지 찾는다
- */
-export function useRowData(dbId: string | null, rowId: string, db: DatabaseDto | undefined) {
+/** 행 값: 보기 캐시에 있으면 그것을 먼저 보이고, GET /databases/:id/rows/:rowId로 받는다 (행 페이지를 바로 연 경우도) */
+export function useRowData(dbId: string | null, rowId: string) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: qk.dbRow(dbId ?? '', rowId),
-    enabled: !!dbId && !!db,
+    enabled: !!dbId,
     initialData: () => (dbId ? findRow(qc, dbId, rowId) : undefined),
     queryFn: async ({ signal }) => {
-      const view = db!.views[0];
-      if (!view) return null;
-      let cursor: string | null = null;
-      for (let i = 0; i < 20; i++) {
-        const page = await queryRows(
-          dbId!,
-          {
-            viewId: view.id,
-            limit: 100,
-            overrides: { filter: null, sorts: [], groupBy: null },
-            ...(cursor ? { cursor } : {}),
-            withSummary: false,
-          },
-          signal,
-        );
-        const r = page.rows.find((x) => x.id === rowId);
-        if (r) {
-          qc.setQueryData(qk.dbRowUsers(dbId!, rowId), page.users);
-          return r;
-        }
-        if (!page.nextCursor) break;
-        cursor = page.nextCursor;
+      try {
+        const r = await fetchRow(dbId!, rowId, signal);
+        qc.setQueryData(qk.dbRowUsers(dbId!, rowId), r.users);
+        return r.row;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null;
+        throw e;
       }
-      return null;
     },
     staleTime: 30_000,
   });
@@ -64,7 +46,7 @@ export function useRowData(dbId: string | null, rowId: string, db: DatabaseDto |
 
 export function RowProperties({ dbId, rowId }: { dbId: string; rowId: string }) {
   const db = useDatabase(dbId).data;
-  const row = useRowData(dbId, rowId, db);
+  const row = useRowData(dbId, rowId);
   const qc = useQueryClient();
   const users = collectUsers(qc, dbId);
   // 행 페이지만 연 경우에도 같은 DB의 실시간 이벤트를 받는다
@@ -96,8 +78,14 @@ function RowPropertyList({
   useCellPresence(db.id, editing ? { rowId: row.id, propertyId: editing } : null);
   const others = useCellFocus((s) => s.byDb[db.id]);
   const props = db.properties.filter((p) => p.type !== 'title');
+  // M8 편집을 끝내면 그 속성 버튼으로 돌아간다
+  const backTo = (pid: string) =>
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-row-prop="${row.id}:${pid}"]`)?.focus(),
+    );
   const commit = (p: DbPropertyDto, v: CellValue) => {
     setEditing(null);
+    backTo(p.id);
     if (JSON.stringify(cellValue(row, p) ?? null) !== JSON.stringify(v ?? null))
       void actions.setCell(row.id, p.id, v);
   };
@@ -112,7 +100,10 @@ function RowPropertyList({
         );
         return (
           <div key={p.id} className="flex min-h-9 items-start gap-2">
-            <dt className="flex h-9 w-[160px] shrink-0 items-center gap-1.5 text-sm text-secondary">
+            <dt
+              id={`rp-${row.id}-${p.id}`}
+              className="flex h-9 w-40 shrink-0 items-center gap-1.5 text-ui-body text-secondary"
+            >
               <Icon size={14} aria-hidden strokeWidth={1.75} className="shrink-0" />
               <span className="truncate">{p.name}</span>
             </dt>
@@ -128,7 +119,10 @@ function RowPropertyList({
                       title: row.title || t('page.untitled'),
                     })}
                     onCommit={(val) => commit(p, val)}
-                    onCancel={() => setEditing(null)}
+                    onCancel={() => {
+                      setEditing(null);
+                      backTo(p.id);
+                    }}
                     {...(db.canEdit
                       ? {
                           onCreateOption: async (o) => {
@@ -142,23 +136,34 @@ function RowPropertyList({
                   />
                 </div>
               ) : null}
-              <button
-                type="button"
-                disabled={!editable}
-                aria-label={`${p.name}: ${editable ? t('db.editValue') : ''}`}
-                onClick={() =>
-                  p.type === 'checkbox'
-                    ? void actions.setCell(row.id, p.id, !(v === true))
-                    : setEditing(p.id)
-                }
-                className="flex min-h-9 w-full items-center rounded-sm px-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:hover:bg-transparent"
-              >
-                <CellView prop={p} value={v} users={users} wrap />
-                {!editable && v === null && <span className="text-tertiary">—</span>}
-                {editable && (v === null || v === undefined) && p.type !== 'checkbox' && (
-                  <span className="text-placeholder">{t('db.empty')}</span>
-                )}
-              </button>
+              {editable ? (
+                // H4 이름 = 속성 이름(dt) + 값(내용). 읽기 전용은 버튼이 아니라 글자
+                <button
+                  type="button"
+                  data-row-prop={`${row.id}:${p.id}`}
+                  aria-labelledby={`rp-${row.id}-${p.id} rv-${row.id}-${p.id}`}
+                  aria-haspopup={p.type === 'checkbox' ? undefined : 'dialog'}
+                  {...(p.type === 'checkbox' ? { 'aria-pressed': v === true } : {})}
+                  onClick={() =>
+                    p.type === 'checkbox'
+                      ? void actions.setCell(row.id, p.id, !(v === true))
+                      : setEditing(p.id)
+                  }
+                  className="flex min-h-9 w-full items-center rounded-sm px-2 text-left text-ui-body hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span id={`rv-${row.id}-${p.id}`} className="min-w-0">
+                    <CellView prop={p} value={v} users={users} wrap />
+                    {(v === null || v === undefined) && p.type !== 'checkbox' && (
+                      <span className="text-placeholder">{t('db.empty')}</span>
+                    )}
+                  </span>
+                </button>
+              ) : (
+                <div className="flex min-h-9 w-full items-center px-2 text-ui-body">
+                  <CellView prop={p} value={v} users={users} wrap />
+                  {(v === null || v === undefined) && <span className="text-tertiary">—</span>}
+                </div>
+              )}
               {other && (
                 <span className="text-ui-caption text-tertiary">
                   {t('db.cellEditingBy', { name: other.name })}

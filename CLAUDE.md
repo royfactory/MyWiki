@@ -14,6 +14,7 @@
 | `document/06-design-system.md` | 토큰, 타이포그래피, 블록·DB 보기 규격, 제품 이름·식별자(§11) |
 | `document/07-folder-structure.md` | 폴더, 의존성 방향, 이름 규칙 |
 | `document/08-human-actions.md` | 사람이 결정·준비할 일과 잠정 기본값 |
+| `document/09-operations.md` | 배포·환경변수·헬스·로그·백업·순차 재시작·장애 런북·베타 점검표·측정 결과 |
 
 ## 저장소 구조
 ```

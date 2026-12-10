@@ -42,7 +42,7 @@ export function JobsPage() {
   const pending = imports.isPending || exports.isPending;
   const error = imports.error ?? exports.error;
   return (
-    <div className="mx-auto w-full max-w-[calc(var(--doc-width)+48px)] px-4 py-10 sm:px-6">
+    <div className="mx-auto w-full max-w-doc px-4 py-10 sm:px-6">
       <h1 className="text-doc-h1 font-bold text-primary">{t('io.jobs.title')}</h1>
       <p className="mt-1 text-ui-body-sm text-secondary">{t('io.jobs.desc')}</p>
       <div className="mt-6">

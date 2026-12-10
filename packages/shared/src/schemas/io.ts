@@ -34,6 +34,9 @@ export const IO_LIMITS = {
   /** PDF 렌더 동시 개수 (worker 프로세스당) · 한 건 제한 시간 */
   pdfConcurrency: 2,
   pdfTimeoutMs: 120_000,
+  /** M5 보안 M-1 가져오기 변환(파일 하나) 제한 시간 · 가져오기 작업 전체 제한 시간 */
+  convertTimeoutMs: 60_000,
+  importTimeoutMs: 30 * 60_000,
   /** 시작 요청 Rate limit (사용자당 시간당) */
   requestsPerHour: 60,
 } as const;

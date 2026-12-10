@@ -5,19 +5,16 @@ import { FileText, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { purgeTrash, restoreTrash, useTrash } from '../../api/trash';
-import { errorText, LOCALE, t } from '../../i18n';
+import { errorText, t } from '../../i18n';
 import { avatarSrc } from '../../lib/basePath';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useDebounced } from '../sharing/SubjectSearch';
+import { fmtDateTime, fmtDate } from '../../lib/format';
 
 // VER-04 휴지통: 삭제한 묶음의 루트, 검색·삭제자·시각·영구 삭제 예정일, 복원·영구 삭제(확인)
 
-export const when = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  );
-const day = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' }).format(new Date(iso));
+export const when = (iso: string) => fmtDateTime(iso);
+const day = (iso: string) => fmtDate(iso);
 
 export function useTrashActions() {
   const qc = useQueryClient();

@@ -1,7 +1,7 @@
 import type { AdminWorkspaceDto, UpdateAdminWorkspaceBody } from '@libro/shared';
 import { Button, Input, Select, Skeleton, Switch, useToast } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   applyWorkspace,
   deleteLogo,
@@ -14,7 +14,7 @@ import {
 import { t } from '../../i18n';
 import { viaBasePath } from '../../lib/basePath';
 import { BrandSymbol } from '../../app/BrandSymbol';
-import { adminError } from './common';
+import { adminError, ConfirmDialog } from './common';
 
 // ADM-03 워크스페이스 설정: 이름·로고, 팀스페이스 생성 권한, 파일 크기 상한, 휴지통 보관(7~90일), 기본 검토 주기, 이메일 기본값
 
@@ -27,8 +27,7 @@ export function WorkspaceAdmin() {
         {adminError(q.error)}
       </p>
     );
-  // 저장 뒤 서버 값으로 폼을 다시 채운다(key)
-  return <WorkspaceForm key={JSON.stringify(q.data)} ws={q.data} />;
+  return <WorkspaceForm ws={q.data} />;
 }
 
 type Draft = {
@@ -45,16 +44,20 @@ const RANGES = { maxFileMb: [1, 2048], trashDays: [7, 90], reviewMonths: [1, 36]
 function WorkspaceForm({ ws }: { ws: AdminWorkspaceDto }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [d, setD] = useState<Draft>({
-    name: ws.name,
-    teamspaceCreation: ws.settings.teamspaceCreation,
-    maxFileMb: String(ws.settings.maxFileMb),
-    trashDays: String(ws.settings.trashDays),
-    reviewMonths: String(ws.settings.reviewMonths),
-    emailDefault: ws.settings.emailDefault,
-  });
+  const [d, setD] = useState<Draft>(() => draftOf(ws));
   const [busy, setBusy] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [removingLogo, setRemovingLogo] = useState(false);
+  const [confirmLogo, setConfirmLogo] = useState(false);
+  // ADM·M5 검토 M4: 저장 뒤 폼을 다시 그리지 않고(포커스 유지) 서버 값으로 draft만 맞추고, 결과는 상태 문장으로
+  const [status, setStatus] = useState('');
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const logoBtnRef = useRef<HTMLButtonElement>(null);
+  const announce = (msg: string) => {
+    setStatus(msg);
+    // 확인창이 닫히며 포커스를 돌려준 뒤에 옮긴다
+    setTimeout(() => statusRef.current?.focus(), 60);
+  };
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
 
   const numError = (k: keyof typeof RANGES) => {
@@ -93,8 +96,9 @@ function WorkspaceForm({ ws }: { ws: AdminWorkspaceDto }) {
     updateAdminWorkspace(changes)
       .then((w) => {
         applyWorkspace(qc, w);
+        setD(draftOf(w));
         setBusy(false);
-        toast.show({ message: t('admin.ws.saved') });
+        announce(t('admin.ws.saved'));
       })
       .catch((err: unknown) => {
         setBusy(false);
@@ -117,7 +121,7 @@ function WorkspaceForm({ ws }: { ws: AdminWorkspaceDto }) {
       uploadLogo(f)
         .then((w) => {
           applyWorkspace(qc, w);
-          toast.show({ message: t('admin.ws.logoSaved') });
+          announce(t('admin.ws.logoSaved'));
         })
         .catch((err: unknown) => toast.show({ message: adminError(err), tone: 'danger' }))
         .finally(() => setLogoBusy(false));
@@ -153,24 +157,11 @@ function WorkspaceForm({ ws }: { ws: AdminWorkspaceDto }) {
               )}
             </span>
             <div className="flex gap-2">
-              <Button type="button" onClick={pickLogo} loading={logoBusy}>
+              <Button ref={logoBtnRef} type="button" onClick={pickLogo} loading={logoBusy}>
                 {ws.logoUrl ? t('admin.ws.logoChange') : t('admin.ws.logoUpload')}
               </Button>
               {ws.logoUrl && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() =>
-                    void deleteLogo()
-                      .then((w) => {
-                        applyWorkspace(qc, w);
-                        toast.show({ message: t('admin.ws.logoRemoved') });
-                      })
-                      .catch((err: unknown) =>
-                        toast.show({ message: adminError(err), tone: 'danger' }),
-                      )
-                  }
-                >
+                <Button type="button" variant="ghost" onClick={() => setConfirmLogo(true)}>
                   {t('admin.ws.logoRemove')}
                 </Button>
               )}
@@ -246,7 +237,46 @@ function WorkspaceForm({ ws }: { ws: AdminWorkspaceDto }) {
         {changes && !invalid && (
           <span className="text-ui-caption text-tertiary">{t('admin.ws.unsaved')}</span>
         )}
+        <p
+          ref={statusRef}
+          role="status"
+          tabIndex={-1}
+          className="m-0 text-ui-body-sm text-secondary outline-none"
+        >
+          {status}
+        </p>
       </div>
+      <ConfirmDialog
+        open={confirmLogo}
+        danger
+        busy={removingLogo}
+        title={t('admin.ws.logoRemoveTitle')}
+        description={t('admin.ws.logoRemoveDesc')}
+        confirmLabel={t('admin.ws.logoRemove')}
+        onClose={() => setConfirmLogo(false)}
+        onConfirm={() => {
+          setRemovingLogo(true);
+          deleteLogo()
+            .then((w) => {
+              applyWorkspace(qc, w);
+              setConfirmLogo(false);
+              announce(t('admin.ws.logoRemoved'));
+            })
+            .catch((err: unknown) => toast.show({ message: adminError(err), tone: 'danger' }))
+            .finally(() => setRemovingLogo(false));
+        }}
+      />
     </form>
   );
+}
+
+function draftOf(ws: AdminWorkspaceDto): Draft {
+  return {
+    name: ws.name,
+    teamspaceCreation: ws.settings.teamspaceCreation,
+    maxFileMb: String(ws.settings.maxFileMb),
+    trashDays: String(ws.settings.trashDays),
+    reviewMonths: String(ws.settings.reviewMonths),
+    emailDefault: ws.settings.emailDefault,
+  };
 }

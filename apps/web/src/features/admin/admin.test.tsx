@@ -198,21 +198,22 @@ describe('ADM-01 멤버 관리', () => {
     setup();
     renderRoutes(routes, '/settings/admin');
     await screen.findByRole('table', { name: '멤버 목록' });
-    expect(screen.queryByRole('combobox', { name: '윤서연님의 역할' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '윤서연님 역할 바꾸기' })).toBeNull();
   });
 
-  it('ADM-01 소유자 역할 변경 → 확인 → PATCH {role}', async () => {
+  it('ADM-01 소유자 역할 변경: "역할 바꾸기" → 대화상자 안 Select(방향키로 바로 확정되지 않음) → PATCH {role}', async () => {
     setup(OWNER);
     respond = (url, init) =>
       url.endsWith(`/admin/members/${U(1)}`) && init.method === 'PATCH'
         ? json({ member: member({ role: 'admin' }) })
         : undefined;
     renderRoutes(routes, '/settings/admin');
-    await userEvent.selectOptions(
-      await screen.findByRole('combobox', { name: '윤서연님의 역할' }),
-      'admin',
-    );
+    await userEvent.click(await screen.findByRole('button', { name: '윤서연님 역할 바꾸기' }));
     const dlg = await screen.findByRole('dialog', { name: '윤서연님의 역할을 바꿀까요?' });
+    const sel = within(dlg).getByRole('combobox', { name: '새 역할' });
+    await waitFor(() => expect(sel).toHaveFocus());
+    expect(sel).toHaveValue('admin');
+    expect(calls.some((c) => c.init.method === 'PATCH')).toBe(false);
     await userEvent.click(within(dlg).getByRole('button', { name: '역할 바꾸기' }));
     await waitFor(() => {
       const p = calls.find((c) => c.init.method === 'PATCH')!;
@@ -330,7 +331,9 @@ describe('ADM-02 팀스페이스 관리', () => {
     expect(within(row).getByText('4')).toBeInTheDocument();
     await userEvent.click(within(row).getByRole('button', { name: '경영기획 작업' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: '관리자로 참여' }));
-    const dlg = await screen.findByRole('dialog', { name: '경영기획에 관리자로 참여할까요?' });
+    const dlg = await screen.findByRole('dialog', {
+      name: '‘경영기획’ 팀스페이스에 관리자로 참여할까요?',
+    });
     expect(dlg).toHaveTextContent('감사 로그에 남습니다');
     await userEvent.click(within(dlg).getByRole('button', { name: '관리자로 참여' }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/join-as-admin'))).toBe(true));
@@ -357,9 +360,13 @@ describe('ADM-02 팀스페이스 관리', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await userEvent.click(screen.getByRole('button', { name: '경영기획 작업' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: '삭제' }));
-    await userEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }),
-    );
+    // L10: 이름을 직접 입력해야 삭제, 화면에서 되돌릴 수 없다는 안내
+    const del = await screen.findByRole('dialog', { name: '‘경영기획’ 팀스페이스를 삭제할까요?' });
+    expect(del).toHaveTextContent('되돌릴 수 없고');
+    const go = within(del).getByRole('button', { name: '삭제' });
+    expect(go).toBeDisabled();
+    await userEvent.type(within(del).getByRole('textbox'), '경영기획');
+    await userEvent.click(go);
     await waitFor(() => expect(calls.some((c) => c.init.method === 'DELETE')).toBe(true));
   });
 });
@@ -446,5 +453,75 @@ describe('ADM-04 감사 로그', () => {
       expect(ex.url).toContain('action=member.');
       expect((ex.init.headers as Record<string, string>).authorization).toBe('Bearer A');
     });
+  });
+});
+
+describe('관리·M5 디자인 검토', () => {
+  it('H1 메뉴 항목으로 연 대화상자를 닫으면 그 메뉴의 트리거(… 버튼)로 포커스가 돌아온다', async () => {
+    setup();
+    renderRoutes(routes, '/settings/admin');
+    const trigger = await screen.findByRole('button', { name: '윤서연님 작업' });
+    await userEvent.click(trigger);
+    await userEvent.click(await screen.findByRole('menuitem', { name: '비활성화' }));
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('H2 AUDIT_ACTIONS 전체와 묶음(접두사) 모두 ko·en 번역이 있다', async () => {
+    const { AUDIT_ACTIONS } = await import('@libro/shared');
+    const ko = (await import('../../i18n/ko.json')).default as Record<string, string>;
+    const en = (await import('../../i18n/en.json')).default as Record<string, string>;
+    for (const a of AUDIT_ACTIONS) {
+      expect(ko[`admin.audit.action.${a}`], a).toBeTruthy();
+      expect(en[`admin.audit.action.${a}`], a).toBeTruthy();
+      const c = a.split('.')[0];
+      expect(ko[`admin.audit.category.${c}`], c).toBeTruthy();
+      expect(ko[`admin.audit.group.${c}`], c).toBeTruthy();
+    }
+  });
+
+  it('M5 감사 로그 요약은 사람이 읽는 문장(원본 JSON은 펼침 안에만)', async () => {
+    const { auditSummary } = await import('./AuditAdmin');
+    expect(
+      auditSummary({
+        action: 'workspace.settings_changed',
+        data: { before: { trashDays: 31 }, after: { trashDays: 30 } },
+      }),
+    ).toBe('휴지통 보관 기간 (일): 31 → 30');
+    expect(auditSummary({ action: 'db.csv_imported', data: { mode: 'append', rows: 2 } })).toBe(
+      '기존 데이터베이스에 2행 추가',
+    );
+    expect(
+      auditSummary({
+        action: 'page.grant_added',
+        data: { subjectType: 'group', role: 'edit', subjectId: 'x' },
+      }),
+    ).toBe('그룹에게 ‘편집’ 권한 추가');
+  });
+
+  it('L14 날짜 필터는 사용자 프로필 시간대의 그 날 0시', async () => {
+    const { zonedDayStartIso, fmtDateTime } = await import('../../lib/format');
+    expect(zonedDayStartIso('2026-12-10', 0, 'Asia/Seoul')).toBe('2026-12-09T15:00:00.000Z');
+    expect(zonedDayStartIso('2026-12-10', 1, 'America/New_York')).toBe('2026-12-11T05:00:00.000Z');
+    useSession.setState({ status: 'authed', me: { ...ME, timezone: 'America/New_York' } });
+    expect(fmtDateTime('2026-12-10T01:00:00Z')).toContain('12. 9.');
+  });
+
+  it('M4 워크스페이스 설정 저장 뒤 폼을 다시 그리지 않고 상태 문장으로 포커스', async () => {
+    setup();
+    respond = (url, init) =>
+      url.endsWith('/admin/workspace') && init.method === 'PATCH'
+        ? json({ ...WS, settings: { ...WS.settings, trashDays: 14 } })
+        : undefined;
+    renderRoutes(routes, '/settings/admin/workspace');
+    const trash = await screen.findByRole('spinbutton', { name: '휴지통 보관 기간 (일)' });
+    await userEvent.clear(trash);
+    await userEvent.type(trash, '14');
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+    const status = await screen.findByText('워크스페이스 설정을 저장했습니다.');
+    await waitFor(() => expect(status).toHaveFocus());
+    expect(screen.getByRole('spinbutton', { name: '휴지통 보관 기간 (일)' })).toBe(trash);
   });
 });

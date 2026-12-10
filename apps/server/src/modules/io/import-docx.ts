@@ -1,6 +1,5 @@
 import type { ConvertProvider } from '@libro/providers';
 import { uuidv7 } from 'uuidv7';
-import { htmlToDoc } from './convert/html-import.js';
 import { IoFailure } from './io-errors.js';
 import { isRasterImage, type ImportSession } from './import-session.js';
 import { isZip, readZip, type ZipFiles } from './zip.js';
@@ -69,20 +68,26 @@ export function inspectDocx(
 
 export async function importDocx(
   s: ImportSession,
-  convert: ConvertProvider,
+  _convert: ConvertProvider,
   name: string,
   data: Buffer,
   limits: { maxEntries: number; maxTotalBytes: number },
 ) {
   if (!isZip(data)) throw new IoFailure('IO_INVALID_FILE', 'docx 파일이 아닙니다');
-  const parts = await readZip(data, limits);
+  // L-3: 점검에 필요한 XML만 푼다 (본문·머리글·바닥글·각주). 나머지는 선언 크기로 zip bomb만 본다
+  const parts = await readZip(data, limits, (p) =>
+    /^word\/(document|footnotes|endnotes|(header|footer)\d*)\.xml$/.test(p),
+  );
   if (!parts.has('word/document.xml'))
     throw new IoFailure('IO_INVALID_FILE', 'docx 본문이 없습니다');
   for (const w of inspectDocx(parts)) s.warn(w.code, w.detail);
+  parts.clear();
   let r;
   try {
-    r = await convert.docxToHtml(data);
-  } catch {
+    // M-1: mammoth도 worker_threads에서 (같은 원본 버퍼를 한 번만 넘긴다)
+    r = await s.convert('docxToHtml', data);
+  } catch (err) {
+    if (err instanceof IoFailure) throw err;
     throw new IoFailure('IO_INVALID_FILE', 'docx를 읽을 수 없습니다');
   }
   for (const m of r.warnings) s.warn('docx_other', m);
@@ -93,14 +98,16 @@ export async function importDocx(
       const ref = await s.uploadFile(`${img.name}.${ext}`, img.data, img.mime);
       if (ref) refs.set(i, { fileId: ref.fileId, raster: isRasterImage(img.mime) });
     }
-    const out = htmlToDoc(r.html, {
-      image: (src) => {
+    const html = r.html;
+    const refsFound = await s.convert('collectRefs', html, 'plain');
+    const out = await s.convert('toDoc', html, 'plain', {
+      images: refsFound.images.map((src) => {
         const m = /^libro-image:(\d+)$/.exec(src);
         const ref = m ? refs.get(Number(m[1])) : undefined;
-        return ref?.raster ? { fileId: ref.fileId } : null;
-      },
+        return [src, ref?.raster ? { fileId: ref.fileId } : null];
+      }),
       // 각주 참조(#footnote-1)·책갈피 같은 문서 안 앵커는 링크를 벗긴다
-      link: (href) => (href.startsWith('#') ? null : { href }),
+      links: refsFound.links.map((href) => [href, href.startsWith('#') ? null : { href }]),
     });
     s.noteRemoved(out.removed, name);
     return out.doc;

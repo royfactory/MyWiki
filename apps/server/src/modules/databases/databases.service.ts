@@ -20,6 +20,7 @@ import {
   type PropertyConfig,
   type QueryDatabaseBody,
   type QueryDatabaseResponse,
+  type RowDetailResponse,
   type RowDto,
   type UpdatePropertyBody,
   type UpdateRowTemplateBody,
@@ -1239,6 +1240,20 @@ export class DatabasesService {
     void result;
     const [row] = await loadRows(this.db, ws, dbId, [r.id], props);
     return { row: row!, seq: events[0]!.seq };
+  }
+
+  /** 행 하나 (M4 웹: 행 열기·새로 고침). 휴지통 행·다른 DB의 행은 404 */
+  async getRow(a: Actor, dbId: string, rowId: string): Promise<RowDetailResponse> {
+    const ws = a.workspaceId;
+    await this.page(a, dbId);
+    const r = await getPage(this.db, ws, rowId);
+    if (!r || r.deleted_at || r.kind !== 'row' || r.database_id !== dbId)
+      throw new DomainError('NOT_FOUND');
+    const props = await loadProperties(this.db, ws, dbId);
+    const [row] = await loadRows(this.db, ws, dbId, [rowId], props);
+    if (!row) throw new DomainError('NOT_FOUND');
+    const refs = await this.users.load(ws, peopleIn([row], props));
+    return { row, users: Object.fromEntries(refs) };
   }
 
   // ── TPL-03 행 템플릿 ────────────────────────────────────

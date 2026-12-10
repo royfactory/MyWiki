@@ -151,9 +151,9 @@ export function PropertyMenuBody({ db, prop, onSort, onHide, onMove, onClose }: 
   };
 
   const item =
-    'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50';
+    'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-ui-body text-primary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50';
   return (
-    <div className="flex w-[260px] flex-col gap-1 p-2">
+    <div className="flex w-65 flex-col gap-1 p-2">
       <Input
         label={t('db.propertyName')}
         hideLabel
@@ -180,7 +180,7 @@ export function PropertyMenuBody({ db, prop, onSort, onHide, onMove, onClose }: 
         />
       )}
       {prop.converting && (
-        <p role="status" className="text-xs text-secondary">
+        <p role="status" className="text-ui-caption text-secondary">
           {t('db.convertingReadonly')}
         </p>
       )}
@@ -279,7 +279,7 @@ export function PropertyMenuBody({ db, prop, onSort, onHide, onMove, onClose }: 
           </>
         }
       >
-        <p className="text-sm text-secondary">
+        <p className="text-ui-body text-secondary">
           {convertTo &&
             (convertTo.cleared > 0
               ? t('db.convertClears', {
@@ -304,7 +304,7 @@ export function PropertyMenuBody({ db, prop, onSort, onHide, onMove, onClose }: 
           </>
         }
       >
-        <p className="text-sm text-secondary">{t('db.deletePropertyBody')}</p>
+        <p className="text-ui-body text-secondary">{t('db.deletePropertyBody')}</p>
       </Dialog>
     </div>
   );
@@ -342,7 +342,9 @@ export function OptionsEditor({
   };
   return (
     <fieldset className="flex flex-col gap-1" disabled={disabled}>
-      <legend className="pb-1 text-xs font-semibold text-tertiary">{t('db.options')}</legend>
+      <legend className="pb-1 text-ui-caption font-semibold text-tertiary">
+        {t('db.options')}
+      </legend>
       <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
         {opts.map((o, i) => (
           <li key={o.id} className="flex items-center gap-1">
@@ -359,7 +361,7 @@ export function OptionsEditor({
                   commitName(o);
                 }
               }}
-              className="h-7 min-w-0 flex-1 rounded-sm border border-line bg-canvas px-1.5 text-sm focus-visible:outline-2 focus-visible:outline-focus"
+              className="h-7 min-w-0 flex-1 rounded-sm border border-line bg-canvas px-1.5 text-ui-body focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
             />
             <select
               aria-label={t('db.optionColor', { name: o.name })}
@@ -371,7 +373,7 @@ export function OptionsEditor({
                   ),
                 )
               }
-              className="h-7 w-[68px] rounded-sm border border-line bg-canvas text-xs focus-visible:outline-2 focus-visible:outline-focus"
+              className="h-7 w-17 rounded-sm border border-line bg-canvas text-ui-caption focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
             >
               {TAG_COLOR_LIST.map((c) => (
                 <option key={c} value={c}>
@@ -390,7 +392,7 @@ export function OptionsEditor({
                     ),
                   )
                 }
-                className="h-7 w-[64px] rounded-sm border border-line bg-canvas text-xs focus-visible:outline-2 focus-visible:outline-focus"
+                className="h-7 w-16 rounded-sm border border-line bg-canvas text-ui-caption focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
               >
                 {(['todo', 'in_progress', 'done'] as const).map((g) => (
                   <option key={g} value={g}>
@@ -435,7 +437,7 @@ export function OptionsEditor({
             },
           ])
         }
-        className="flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-sm text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+        className="flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-ui-body text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
       >
         <Plus size={14} aria-hidden />
         {t('db.optionAdd')}

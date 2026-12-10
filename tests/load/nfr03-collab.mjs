@@ -8,7 +8,6 @@ import {
   appendMarker,
   fixtures,
   loadUsers,
-  now,
   observeMarkers,
   openDoc,
   saveResult,
@@ -38,7 +37,8 @@ let opened = 0;
 const lat = [];
 // 동시 40개씩 연다
 const jobs = [];
-for (let p = 0; p < pages.length; p++) for (let c = 0; c < perPage && jobs.length < CONNS; c++) jobs.push([p, c]);
+for (let p = 0; p < pages.length; p++)
+  for (let c = 0; c < perPage && jobs.length < CONNS; c++) jobs.push([p, c]);
 let next = 0;
 await Promise.all(
   Array.from({ length: 40 }, async () => {
@@ -67,7 +67,10 @@ let stop = false;
 const until = Date.now() + HOLD_S * 1000;
 const driver = (async () => {
   while (!stop && Date.now() < until) {
-    const r = await api(creator.token, 'POST', '/pages', { teamspaceId: lt2, title: `LT|${Date.now()}` });
+    const r = await api(creator.token, 'POST', '/pages', {
+      teamspaceId: lt2,
+      title: `LT|${Date.now()}`,
+    });
     if (r.status === 201) created++;
     await sleep(EVENT_EVERY_MS);
   }
@@ -85,11 +88,14 @@ const editLoop = (async () => {
       await sleep(5000 / editors.length);
     }
     seq++;
+    if (!editors.length) await sleep(1000); // CONNS=0: 이벤트 드라이버만
   }
 })();
 await Promise.all([editLoop, driver]);
 stop = true;
-const connected = conns.filter((c) => c.provider.isSynced && c.socket.status === 'connected').length;
+const connected = conns.filter(
+  (c) => c.provider.isSynced && c.socket.status === 'connected',
+).length;
 for (const c of conns) c.destroy();
 
 saveResult('nfr03-collab', {

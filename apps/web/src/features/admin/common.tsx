@@ -1,17 +1,15 @@
 import { Button, Dialog } from '@libro/ui';
 import { useRef, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
-import { errorText, LOCALE, t } from '../../i18n';
+import { errorText, t } from '../../i18n';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 
 /** UX-01 767px 이하: 표 대신 카드 목록 */
 export const NARROW_QUERY = '(max-width: 767px)';
 export const useNarrow = () => useMediaQuery(NARROW_QUERY);
 
-const dtf = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
-const df = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' });
-export const fmtDateTime = (iso: string | null) => (iso ? dtf.format(new Date(iso)) : '—');
-export const fmtDate = (iso: string | null) => (iso ? df.format(new Date(iso)) : '—');
+// 날짜는 사용자 프로필 시간대 (lib/format)
+export { fmtDate, fmtDateTime } from '../../lib/format';
 
 /** 관리 화면 오류 문구 (ADM 전용 코드는 error.<코드> i18n) */
 export const adminError = (e: unknown) => errorText(e);
@@ -124,7 +122,8 @@ export function Badge({
         : 'bg-subtle text-primary';
   return (
     <span
-      className={`inline-flex h-5 items-center rounded-xs px-1.5 text-ui-caption font-semibold ${cls}`}
+      // L15: 다크에서 면만으로는 배지 경계가 안 보인다 → border.floating(라이트는 투명)
+      className={`inline-flex h-5 items-center rounded-xs border border-line-floating px-1.5 text-ui-caption font-semibold ${cls}`}
     >
       {children}
     </span>

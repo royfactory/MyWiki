@@ -21,6 +21,8 @@ export async function bulkInsertRows(
   processor: DocumentProcessor,
   rows: Array<{ title: string; values: Array<[PropertyRow, CellValue]> }>,
   createdBy: string,
+  /** 배치마다 (넣은 행 수, 전체) — 큰 CSV 가져오기 진행률(job.progress) */
+  onBatch?: (done: number, total: number) => Promise<void>,
 ): Promise<string[]> {
   const { rows: last } = await tx.execute<{ k: string | null }>(sql`
     SELECT max(sort_key COLLATE "C") AS k FROM pages WHERE workspace_id = ${ws} AND parent_id = ${dbPage.id}`);
@@ -80,6 +82,7 @@ export async function bulkInsertRows(
         INSERT INTO db_values (row_id, property_id, database_id, workspace_id, value, v_text, v_num, v_date, v_date_end, v_bool, v_ids, updated_by)
         VALUES ${sql.join(valueVals.slice(j, j + 1000), sql`, `)}`);
     await refreshDbText(tx, ws, ids.slice(i, i + BATCH));
+    await onBatch?.(Math.min(i + BATCH, rows.length), rows.length);
   }
   void LIMITS;
   return ids;

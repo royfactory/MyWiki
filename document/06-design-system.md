@@ -4,6 +4,8 @@
 > 바탕: 세아위브 06 디자인 시스템(세아상역 CI 분석, 2026-12-08). 브랜드 원천 값과 로고 규정은 그대로 쓰고, **문서 도구에 맞게 타이포그래피·편집기 블록·데이터베이스 보기를 새로 정의**한다.
 > 작성일: 2026-12-10 · 상태: **초안 (v0.4)**
 > 📝 **보정**(2026-12-10, M1 디자인 검토): 13px 글자 단계, 메뉴 공통 선택 표시·블록 선택 표시, 토큰 추가(`bg.on-brand`, `border.floating`, `text.brand`, `text.wordmark`, 다크 `bg.tooltip` 등), §7.3 Tailwind 이름, 자체 문구 교체, 콜아웃 기본 아이콘, 이동 경로 접기를 구현에 맞춰 정리. 이유: 검토에서 대비 미달(메뉴 선택 1.05:1)·다른 제품과 비슷한 문구·문서와 구현 차이가 나왔다
+> 📝 **보정**(2026-12-10, 관리·M5 디자인 검토): 워크스페이스 로고 규정(§0.3), 메뉴→대화상자 포커스·Select 즉시 확인창 금지·진행 막대·작업 상태 배지(§5.1), 관리·내 작업 화면(§5.10 신설), 조사·복수형 원칙(§7.4). 이유: 메뉴로 연 대화상자를 닫으면 포커스가 사라지고, 표 안 Select가 방향키 한 번에 확인창을 띄우고, "{name}을" 같은 조사 오류·영어 단수 오류가 나왔다
+> 📝 **보정**(2026-12-10, M4 디자인 검토): DB 행 여는 방식 자체 문구(§5.6·§7.4), 표·보드 키보드·탭 정지 규칙(§5.6), 인라인 DB 안 문서 스타일 초기화(§5.3), `border.focus-selected`·`collab.label-text` 대비 쌍(§2.6), `text-ui-title-sm`·`text-doc-table`·폭 토큰(§7.3). 이유: 검토에서 다른 제품 용어, 그리드까지 Tab 35회, 문서 스타일 누수, 다크 선택 행 링 2.9:1이 나왔다
 > 📝 **보정**(2026-12-10, M3 디자인 검토): 빠른 검색 선택 행 = 메뉴 공통 선택 표시(§5.7), 상속 부여는 읽기 전용 글자 + 이유 버튼(§5.5), Dialog 첫 포커스·닫기 순서·사라지는 요소의 포커스 규칙(§5.1), 다크 `shadow.*` = 1px `border.floating`(§2.3), 홈 검토 기한 상태 글자(§5.9), `menu-selected` 유틸·Tailwind 기본 글자 크기 대신 `ui.*`(§7.3). 이유: 검토에서 선택 행 대비 1.05:1, 첫 포커스가 닫기 X, 사라진 요소로 포커스 유실, 비활성 Select 대비 3.3:1이 나왔다
 > 📝 **보정**(2026-12-10, M3 구현): 버전 비교 토큰 `diff.*`(§2.2·§2.3·§2.6), 공유 대화상자 세부(§5.5), 빠른 검색·전체 검색·버전·휴지통·템플릿·검증 화면(§5.7·§5.9), 대화상자 xl 960px(§5.1). 이유: M3 화면을 만들며 정한 값을 문서에 맞춘다
 > 📝 **보정**(2026-12-10, M2 디자인 검토): 댓글 밑줄·`border.comment-active`·블록 댓글 막대(§2.2·§5.3), 다크 `text.danger` `#F28B8E`, 메뉴 선택 행 보조 글자(§5.3), 여백 카드 기준을 본문 영역 폭으로(§4.1), 스레드 카드 열림·해결 표시·보내기·포커스 이동(§5.7), 프레즌스 문구(§9·§7.4). 이유: 밑줄 없이 색만으로 구분, 다크 오류 글자 대비 미달, 해결된 스레드를 흐리게 해 대비 미달, 포커스가 사라지는 흐름이 검토에서 나왔다
@@ -45,6 +47,7 @@
 - 여백(심볼 높이 50%), 최소 크기(워드마크 14px, 심볼 16px), 금지 사항(색 변경, 비율 변경, 효과, 복잡한 배경)은 세아위브와 같다.
 - 다크 테마의 로고·워드마크는 **흰색**으로 쓴다(CI 규정이 허용하는 단색 흰색 사용). 토큰 `text.wordmark`: 라이트 `blue-600`, 다크 흰색. 워드마크는 32px 굵은 글자라 큰 글자 기준(3:1)으로 검사한다.
 - **원본 SVG는 아직 없다**(세아위브 08 D7과 같은 요청). 받기 전에는 임시 심볼을 쓴다.
+- **워크스페이스 로고**(ADM-03, 관리자가 올림 — JPG·PNG·WebP 5MB, 서버가 256px webp로): 사이드바 상단은 회사 심볼 자리에 24×24px 타일(모서리 4px, `bg.canvas` 바탕 — 딥 블루 위에서도 로고 색 유지), 로그인 화면은 워드마크 위 48px(모서리 6px). 로고가 있어도 워드마크·제품 이름("세아리브로")은 함께 쓴다(로고는 회사, 워드마크는 제품). 로고를 못 불러오면 기본 심볼. 로고 비율·여백은 원본을 그대로(늘이거나 자르지 않고 `object-contain`). CI 규정에 맞는지는 08 T3b에서 브랜드 담당 확인
 
 ---
 
@@ -167,7 +170,7 @@
 - 문서에는 **색 이름**(`gray`…)만 저장한다. 테마를 바꾸면 값이 바뀐다.
 - 배경 위 본문 글자(`text.primary`) 대비: 라이트 14.06~15.19, 다크 11.28~12.52. 태그(같은 계열 글자/배경): 라이트 4.63~5.82, 다크 5.06~8.12 — 모두 AA.
 
-### 2.6 대비 검증 (계산값, `tools/contrast` — 텍스트 4.5, 비텍스트·큰 글자 3.0 미만이면 실패. 라이트·다크 236쌍)
+### 2.6 대비 검증 (계산값, `tools/contrast` — 텍스트 4.5, 비텍스트·큰 글자 3.0 미만이면 실패. 라이트·다크 238쌍)
 | 조합 | 대비 | 판정 |
 |---|---|---|
 | `text.primary` / canvas · subtle | 16.94 · 15.47 | AAA |
@@ -179,6 +182,8 @@
 | `text.primary` / `bg.selection` | 13.55 (다크 9.27) | AAA |
 | `text.primary` / `bg.comment` | 14.72 (다크 10.52) | AAA |
 | `text.secondary` · `text.danger` / `bg.selection` (메뉴 선택 행) | 4.5 이상 (라이트·다크) | AA |
+| `border.focus-selected` / `bg.selection` (선택 행 위 활성 셀 링, 라이트 = `border.focus`, 다크 blue.300) | 3.0 이상 (다크 4.99) | 비텍스트 |
+| `collab.label-text` / `collab.1~8` (편집 중 셀·커서 이름표 글자, 다크는 어두운 글자) | 4.5 이상 (라이트·다크) | AA |
 | `border.comment-active` / `bg.comment` · canvas | 3.0 이상 (라이트·다크) | 비텍스트 |
 | `status.verified` · `status.review` | 4.63 · 5.16 | AA |
 | `diff.added` · `diff.removed` / 각 배경·canvas | 4.5 이상 (라이트·다크) | AA |
@@ -213,7 +218,7 @@
 | `doc.quote` | 17px / 1.75, 왼쪽 3px `text.primary` 막대 | | 인용 |
 | `doc.code` | 14px / 1.6 D2Coding | | 코드 블록 |
 | `doc.caption` | 13px / 1.5 `text.secondary` | 6px | 이미지 캡션 |
-| `doc.table` | 15px / 1.55 | | 단순 표·DB 셀 |
+| `doc.table` | 15px / 1.55 | | 단순 표·DB 셀 (Tailwind `text-doc-table`) |
 
 - 작은 글씨 모드는 모든 `doc.*`를 0.875배.
 - 제목 블록 앞에는 위 여백이 더 붙고, 연속된 제목 사이는 줄인다(인접 선택자).
@@ -270,6 +275,10 @@ Button(primary/secondary/ghost/danger, 32·28px), IconButton, Input, Select, Che
 - **Dialog 포커스**: 열리면 첫 입력(없으면 바닥의 기본 동작·취소)에 포커스. 닫기 X는 보이는 자리는 오른쪽 위지만 DOM·Tab 순서는 맨 뒤. 되돌릴 수 없는 확인창은 "취소"에 첫 포커스. 본문이 없는 확인창은 본문 영역을 그리지 않는다. 닫히면 연 요소로 돌아간다
 - **사라지는 요소의 포커스**: 포커스가 있던 요소가 동작 결과로 사라지면 그냥 두지 않는다 — 검색에서 고르면 "선택 취소"로, 행을 지우거나 숨기면 같은 자리 다음 행(없으면 목록·제목·"숨긴 것 보기"), 버튼이 상태 문장으로 바뀌면 그 문장(`tabIndex=-1`, `role=status`)으로 옮긴다. 상태 문장 영역은 미리 두어 스크린리더가 읽게 한다
 - **전역 포커스 링**: `:focus-visible` 기본 링은 Tailwind `@layer base`에 둔다(레이어 밖이면 컴포넌트의 `outline-none`·`outline-offset` 유틸을 덮어 패널 전체·입력 바깥으로 링이 그려진다)
+- **메뉴 → 대화상자 포커스**: 메뉴 항목으로 연 대화상자를 닫으면 그 메뉴의 트리거(`…` 버튼)로 돌아간다(항목은 이미 사라졌다). 그 트리거·행이 사라졌으면(삭제·숨김) 같은 목록의 같은 자리 행 → 목록 → 화면 제목(h1) 순. 돌아간 요소가 곧 지워져도(목록 갱신) 같은 규칙으로 다시 옮긴다
+- **Select로 바로 확인창을 띄우지 않는다**: 방향키 한 번에 값이 바뀌므로 표 안 Select의 change로 확인창을 열지 않는다 — 값은 글자로 보이고 "역할 바꾸기" 같은 버튼이 대화상자를 열고, 대화상자 안에서 Select로 고른 뒤 확정한다
+- **진행 막대**: 높이 6px, 트랙 `bg.muted`, 채움 `action.primary`, 모서리 원, `role=progressbar` + 이름 + `aria-valuenow`(값을 모르면 생략하고 흐르는 막대). 단계 문장("올리는 중"·"변환하는 중"·"완료")은 상시 `role=status` 영역(`tabIndex=-1`)에 두고, 단계가 바뀌어 버튼이 사라지면 그 영역으로, 끝나면 기본 동작("열기"·"다운로드"·"다시 시도")으로 포커스
+- **작업 상태 배지**: 높이 20px, 12px 600, 모서리 4px, 1px `border.floating`(라이트 투명·다크 보임). 대기·진행 `bg.mention`+`text.link`, 완료·취소 `bg.subtle`+`text.primary`, 실패 `bg.subtle`+`text.danger` — 늘 글자 포함
 
 ### 5.2 사이드바 트리 (PAGE-03)
 | 요소 | 규격 |
@@ -317,7 +326,7 @@ Button(primary/secondary/ghost/danger, 32·28px), IconButton, Input, Select, Che
 | 페이지 멘션(인라인) | 아이콘 + 제목, `text.page-link`. 권한 없음은 회색 "접근 권한 없는 페이지", 휴지통은 취소선 |
 | 사람 멘션 | `bg.mention` 칩, 모서리 4px, `@이름`, 나는 `bg.mention-me` |
 | 목차 | 제목 레벨별 들여쓰기 16px, `text.secondary` 14px |
-| 인라인 DB | §5.6 보기를 본문 폭 안에 그대로(표는 가로 스크롤) |
+| 인라인 DB | §5.6 보기를 본문 폭 안에 그대로(표는 가로 스크롤). 문서 스타일(목록 글머리·패딩, 링크 파랑 밑줄, 제목 크기)은 보기 안으로 물려주지 않는다 — `.libro-db-body` 안은 문서 스타일을 무르고(`all: revert-layer`) UI 글자(`ui.body`, Pretendard)로 시작 |
 
 **선택·댓글·이동 강조**
 - 텍스트 선택: `bg.selection` · 블록 선택 모드: 블록 전체 `bg.selection` + 모서리 4px + **2px `border.focus` 외곽선(offset 2px)** — 색만으로 구분하지 않는다. 선택·이동·삭제·전환 결과는 `aria-live`로 알린다
@@ -359,7 +368,7 @@ Button(primary/secondary/ghost/danger, 32·28px), IconButton, Input, Select, Che
 |---|---|
 | 머리글 행 | 34px, `bg.canvas` + 아래 1px `border.default`, 속성 타입 아이콘 14px + 이름 `ui.title-sm` `text.secondary`, 고정(sticky) |
 | 데이터 행 | **36px**(짧게) / 가변(줄바꿈 켜면), 격자 1px `border.default`, 호버 `bg.muted` |
-| 첫 열(제목) | 기본 280px, 고정 가능, 호버 시 오른쪽에 "열기" 버튼(사이드 피크) |
+| 첫 열(제목) | 기본 280px, 고정 가능, 호버 시 오른쪽에 "열기" 버튼(옆 패널) |
 | 셀 | 패딩 8px, 숫자 오른쪽 정렬 `tnum`, 편집 중 셀 2px `border.focus` 테두리 + 그림자, 다른 사람이 편집 중이면 그 사람 색 2px 테두리 + 이름표 |
 | 열 폭 | 최소 80px, 기본 200px, 리사이즈 핸들 4px |
 | 선택 | 행 왼쪽 체크박스(호버 시), 선택 행 `bg.selection` |
@@ -375,9 +384,15 @@ Button(primary/secondary/ghost/danger, 32·28px), IconButton, Input, Select, Che
 
 **속성 값 표시**: 선택 태그(§2.5 배경 + 글자, 모서리 4px, 높이 20px, 12px 500), 상태는 태그 앞 점 6px, 사람은 아바타 20px + 이름, 날짜 `YYYY. M. D.`(ko) / `MMM D, YYYY`(en), 체크박스 16px, URL은 `text.link`.
 
-**행 열기(사이드 피크)**: 우측 패널 폭 `min(640px, 50%)`, 상단 "전체 페이지로 열기" "↑↓ 이전·다음 행", 속성 목록(라벨 160px `text.secondary` + 값), 아래 본문 편집기.
+**행 열기(옆 패널)**: 우측 패널 폭 `min(640px, 50%)`(`w-peek`), 상단 "전체 페이지로 열기" "↑↓ 이전·다음 행", 속성 목록(라벨 160px `text.secondary` + 값), 아래 본문 편집기.
 
-**구현 메모 (M4 웹)**: 사이드 피크는 본문을 밀지 않고 오른쪽에 덮는다(`shadow.modal`, 768px 미만 전체 폭, 포커스는 안으로만 옮기고 가두지 않음). 가운데 모달은 폭 `min(960px, 100vw-32px)`·높이 85vh, 포커스 가둠. 여는 방식(사이드·가운데·전체)은 피크 머리 메뉴에서 바꾸고 사용자별로 기억한다(서버 사용자 설정 API가 생기기 전까지 이 기기 저장). 표 계산 행의 "계산" 글자는 계산 행에 호버·포커스할 때만 보인다. 숫자 형식 퍼센트는 값 그대로 + `%`(0.5 → 0.5%). 슬래시 메뉴 "데이터베이스" 그룹: 표 보기 데이터베이스(`/table`, 단순 표보다 먼저)·보드 보기 데이터베이스(`/board`)·데이터베이스 페이지(`/database`, 하위 페이지).
+**여는 방식 문구**: "옆 패널로 열기"(기본) · "가운데 창으로 열기" · "전체 페이지로 열기" (en "Open in side panel" · "Open in dialog" · "Open as full page"). 다른 제품 용어("사이드 피크", "가운데 모달")는 쓰지 않는다(§7.4).
+
+**구현 메모 (M4 웹)**: 옆 패널은 본문을 밀지 않고 오른쪽에 덮는다(`shadow.modal`, 768px 미만 전체 폭, 포커스는 안으로만 옮기고 가두지 않음). 가운데 창은 폭 `min(960px, 100vw-32px)`(`w-peek-dialog`)·높이 85vh, 포커스 가둠. 편집기·입력 목록 안의 Esc(슬래시 메뉴 닫기·블록 선택)는 창을 닫지 않는다. 닫으면 연 셀·카드로 포커스. 여는 방식은 머리 메뉴에서 바꾸고 사용자 설정(`/me/preferences rowOpenMode`, 기기 사이 공유)에 둔다. 표 머리글 `text-ui-title-sm`, 셀 `text-doc-table`. 표 계산 행의 "계산" 글자는 계산 행에 호버·포커스할 때만 보인다. 숫자 형식 퍼센트는 값 그대로 + `%`(0.5 → 0.5%). 슬래시 메뉴 "데이터베이스" 그룹: 표 보기 데이터베이스(`/table`, 단순 표보다 먼저)·보드 보기 데이터베이스(`/board`)·데이터베이스 페이지(`/database`, 하위 페이지).
+
+**표 키보드·탭 정지 (M4 검토)**: 표 하나에 탭 정지는 머리 줄 1개(←→ 열 이동, Enter 속성 메뉴, Ctrl·Alt+←→ 열 폭 ±16px) + 셀 1개(roving tabindex) + 계산 행 1개(←→). 행 체크박스·리사이즈 핸들·셀 안 링크·열기·행 메뉴 버튼은 `tabIndex=-1`이고 키로 대신한다: Shift+Space 행 선택, Ctrl+A 전체 선택, Enter 편집(URL은 Ctrl+Enter로 열기), Shift+Enter 행 열기, Shift+F10·메뉴 키 행 메뉴, Esc 선택 해제. 셀 이름은 값이고 열은 머리글(`aria-colindex`), 행은 제목 셀(`rowheader`)로 읽는다. 스크롤해도 활성 행은 그려 두어 포커스를 잃지 않는다. 다른 사람 이름표는 `text.collab-label`, 첫 행은 셀 아래쪽. 선택 행 위 활성 셀 링은 `border.focus-selected`. 일괄 동작 막대는 화면 아래 가운데에 떠서 표를 밀지 않는다.
+
+**보드 키보드 순서**: 카드는 버튼(이름 "제목, 열 이름 열 n/전체"). ↑↓ 같은 열, ←→ 옆 열 같은 순번(접힌·빈 열은 건너뜀), Enter·Space 열기, Alt+↑↓ 같은 열 안 순서, 카드 메뉴 "위로·아래로 옮기기"·"다른 열로 이동". 옮기면 옮긴 카드에 포커스 + 알림.
 
 ### 5.7 댓글 · 알림 · 검색
 - 댓글 스레드 카드: 폭 280px(여백) / 패널 전체 폭, 모서리 16px, 원문 인용 1줄(`text.tertiary`, 왼쪽 2px `border.comment-active` 막대 — 위치를 풀 수 있으면 지금 문서 글자, 아니면 저장된 인용), 댓글 행: 아바타 24 + 이름 600 + 시간 `ui.caption`, 본문 14px, 아래 "답글" 입력(1줄 → 확장), 오른쪽 위 "해결" ✓
@@ -405,6 +420,17 @@ Button(primary/secondary/ghost/danger, 32·28px), IconButton, Input, Select, Che
 - 검증 배지: 제목 아래 메타 줄, 늘 글자 포함 — "검증됨 · 날짜까지"(`status.verified`) · "검토 필요 · 날짜 만료"/"기한 지남" · "검증 후 수정됨"(`status.review`), 툴팁·스크린리더에 검증자·날짜. 페이지 메뉴 "검증됨으로 표시"(검증자 기본 나 · 기간 1/3/6/12개월) · "다시 검증" · "검증 해제". 팀스페이스 설정 "검증 현황": 4칸 개수(누르면 그 상태로 거름) + 상태·정렬 Select + 목록
 
 ---
+
+
+### 5.10 관리 · 내 작업 (ADM-01~04, IO-06)
+- **설정 > 워크스페이스 관리**(`/settings/admin/<탭>`, 관리자·소유자만 메뉴 표시. 멤버가 주소로 오면 "관리자만 볼 수 있습니다" 화면 + 제목 포커스): 탭 멤버 · 팀스페이스 · 그룹 · 워크스페이스 설정 · 감사 로그(360px는 줄바꿈). 폭 1120px(`max-w-280`)
+- 목록은 표(머리글 `bg.subtle` 600, 행 이름은 `th scope=row`, caption은 sr-only), 767px 이하는 카드 목록(이름·`…` 메뉴 위, 속성은 `dl`). "더 보기"는 커서. 필터는 라벨이 보이는 Input·Select
+- 멤버: 역할은 글자 배지 + (소유자만) "역할 바꾸기" 버튼 → 대화상자 안 Select. `…` 메뉴(비활성화·다시 활성화 · 개인 공간 넘기기 · 소유권 이전) — 할 수 있는 것이 없으면 메뉴를 숨긴다. 비활성화 확인창 "즉시 모든 기기에서 로그아웃됩니다", 첫 포커스 "취소". 소유권 이전은 두 단계(안내 → 대상 이메일 직접 입력)
+- 팀스페이스: 이름(아이콘 없으면 Lucide `layers`)·비공개 자물쇠·소유자·멤버 수·상태. "관리자로 참여"는 감사 로그 안내, **삭제는 팀스페이스 이름을 직접 입력**해야 확정되고 "화면에서 되돌릴 수 없음(복구는 운영 담당자에게 요청) · 잠시 숨기려면 보관"을 알린다. 소유자 지정 대상 라벨 "새 소유자"
+- 워크스페이스 설정: 저장해도 폼을 다시 그리지 않는다(포커스 유지) — 결과는 상태 문장. 로고 없애기는 확인창
+- 감사 로그: 기간(사용자 프로필 시간대의 날짜)·행위자·종류(묶음별 optgroup, 묶음 전체 = 접두사), 표 "내용"은 종류별 i18n 요약 문장(원본 JSON은 행을 펼친 상세 안에만), CSV 내보내기
+- **내 작업**(`/jobs`, 워크스페이스 메뉴·알림함 머리): 가져오기·내보내기 카드 목록(종류 아이콘 · 이름 · 상태 배지 · 시각 · 진행 막대 · 실패 원인), 재시도·다운로드(만료 전, "…까지 받을 수 있습니다")·열기·결과 보기. 알림 `job_done`을 누르면 그 카드에 포커스
+- 날짜·시각은 앱 전체가 사용자 프로필 시간대(`me.timezone`)로 표시한다(웹 `lib/format.ts`)
 
 ## 6. 앱 아이콘 / 데스크톱
 - 앱 아이콘: CI 블루 배경 둥근 사각(macOS 규격), 흰 회사 심볼, 오른쪽 아래 흰 삼각 "책 귀퉁이" 접힘(세아위브와 구분)
@@ -453,18 +479,22 @@ Tailwind 4 `@theme inline`에 시맨틱 토큰만 노출하고 기본 색 팔레
 | 면 | `bg-canvas` · `bg-subtle` · `bg-muted` · `bg-sidebar` · `bg-sidebar-hover` · `bg-sidebar-active` · `bg-selection` · `bg-mention` · `bg-tooltip` · `bg-overlay` · `bg-block-<색>-bg` · `bg-collab-N` | `bg.*`, `block.*-bg`, `collab.*` |
 | 글자 | `text-primary` · `text-secondary` · `text-tertiary` · `text-placeholder` · `text-link` · `text-danger` · `text-on-brand` · `text-on-tooltip` · `text-brand` · `text-wordmark` · `text-block-<색>` (`@utility`) | `text.*`, `block.*` |
 | 사이드바 글자 | `text-on-sidebar` · `text-on-sidebar-muted` — `text-sidebar`는 면 색 `--color-sidebar`와 이름이 겹쳐 쓰지 않는다 | `text.sidebar(-muted)` |
-| 선 | `border-line` · `border-line-strong` · `border-line-floating` · `outline-focus` · `outline-focus-sidebar` | `border.*` |
+| 선 | `border-line` · `border-line-strong` · `border-line-floating` · `outline-focus` · `outline-focus-sidebar` · `outline-focus-selected` | `border.*` |
 | 동작 | `bg-action-primary(-hover/-active)` · `bg-action-danger(-hover)` | `action.*` |
 | 브랜드 면 위 표시 | `bg-on-brand-fill` (현재 행 막대) | `bg.on-brand` |
-| 글자 크기 | `text-ui-caption` 12 · `text-ui-body-sm` 13 · `text-ui-body` 14 · `text-ui-title` 16 · `text-ui-title-lg` 20 · `text-doc-h1` 30 · `text-doc-title` 40 | §3 |
+| 글자 크기 | `text-ui-caption` 12 · `text-ui-body-sm` 13 · `text-ui-body` 14 · `text-ui-title-sm` 14/600 · `text-ui-title` 16 · `text-ui-title-lg` 20 · `text-doc-table` 15/1.55 · `text-doc-h1` 30 · `text-doc-title` 40 | §3 |
 | 메뉴 공통 선택 표시 | `menu-selected` (`@utility`: `bg.selection` + inset 왼쪽 2px `action.primary`) — 빠른 검색·멘션·이동·템플릿 목록·검증 현황 | §5.3 |
+| 폭 | `w-peek` min(640px, 50%) · `w-peek-dialog` min(960px, 100vw-32px) · `max-w-viewport` 100vw-32px (팝오버·창이 화면 밖으로 나가지 않게) | §5.6 |
 | 기타 크기 | `text-ui-icon` 18 · `text-ui-icon-sm` 16(이모지 아이콘 버튼) · `text-ui-input-lg` 18(빠른 검색 입력) · `text-ui-avatar-*`(머리글자) | — |
 
-Tailwind 기본 글자 크기(`text-xs`·`text-sm`·`text-xl` …) 대신 위 `ui.*` 이름을 쓴다(웹·UI·편집기에서 교체 완료, 데이터베이스 화면은 M4 작업이 끝나면 교체한 뒤 `--text-*: initial`로 끈다). 임의 값(`text-[18px]`, `max-w-[880px]`)도 spacing 단계(`max-w-220`)나 토큰으로 바꾼다.
+Tailwind 기본 글자 크기(`text-xs`·`text-sm`·`text-xl` …) 대신 위 `ui.*` 이름을 쓴다(웹·UI·편집기·데이터베이스 화면 모두 교체 완료, `--text-*: initial`로 기본 크기를 껐다). 임의 값(`text-[18px]`, `max-w-[880px]`)도 spacing 단계(`max-w-220`)나 토큰으로 바꾼다.
 
 글자색 `@utility` 이름은 테마 색 `--color-*` 이름과 겹치면 안 된다(겹치면 면 색이 글자에 칠해진다) — `packages/ui` 테스트가 막는다.
 
 ### 7.4 자체 문구 (다른 제품과 비슷한 문구를 쓰지 않는다)
+- **조사**: 변수 뒤 조사는 받침에 따라 바뀌므로 변수에 바로 붙이지 않는다 — 사람은 "{name}님을/에게", 이름은 종류 명사를 붙여 "‘{name}’ 팀스페이스를", 그 밖은 "{email}을(를)"
+- **복수형**: 영어는 `count`가 있는 문구마다 `_one` 형을 둔다(Intl.PluralRules). 숫자 둘이 들어가는 문장은 조각을 나눠 각각 복수형을 고른다("Imported {pages} and {files}" + "1 page"/"{count} pages")
+
 | 자리 | ko | en |
 |---|---|---|
 | 블록 전환 | 전환 | Change to |
@@ -478,6 +508,7 @@ Tailwind 기본 글자 크기(`text-xs`·`text-sm`·`text-xl` …) 대신 위 `u
 | 커서 없는 사람을 눌렀을 때 | 김세아님은 커서 없이 보는 중입니다 | … is viewing without a cursor |
 | 나를 멘션한 알림 | 김세아님이 나를 멘션했습니다 | … mentioned you |
 | 빈 알림함 | 알림이 없습니다 | No notifications |
+| DB 행 여는 방식 | 옆 패널로 열기 · 가운데 창으로 열기 · 전체 페이지로 열기 | Open in side panel · Open in dialog · Open as full page |
 | 볼 수 없는 사람 멘션 | 박민수님은 이 페이지를 볼 수 없어 알림이 가지 않습니다 | … can't see this page, so they won't be notified |
 
 ---

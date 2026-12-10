@@ -10,7 +10,8 @@ const imp = async (name) => import(pathToFileURL(req.resolve(name)).href);
 
 export const Y = await imp('yjs');
 export const WebSocket = (await imp('ws')).default;
-export const { HocuspocusProvider, HocuspocusProviderWebsocket } = await imp('@hocuspocus/provider');
+export const { HocuspocusProvider, HocuspocusProviderWebsocket } =
+  await imp('@hocuspocus/provider');
 
 export const RUN = process.env.LIBRO_LOAD_RUN_DIR ?? '/tmp/libro-load';
 export const DATA = join(RUN, 'data');
@@ -56,7 +57,12 @@ export async function api(token, method, path, body, headers = {}) {
         : {}),
       ...headers,
     },
-    body: body === undefined ? undefined : typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body),
+    body:
+      body === undefined
+        ? undefined
+        : typeof body === 'string' || body instanceof Uint8Array
+          ? body
+          : JSON.stringify(body),
   });
   const text = await r.text();
   let json;
@@ -70,9 +76,15 @@ export async function api(token, method, path, body, headers = {}) {
 
 /** 로그인 (사용자마다 다른 X-Forwarded-For — 부하 인스턴스는 LIBRO_TRUST_PROXY=1) */
 export async function login(email, i = 0) {
-  const ip = `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${(i & 255) || 1}`;
+  const ip = `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255 || 1}`;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const r = await api(null, 'POST', '/auth/login', { email, password: PASSWORD }, { 'x-forwarded-for': ip });
+    const r = await api(
+      null,
+      'POST',
+      '/auth/login',
+      { email, password: PASSWORD },
+      { 'x-forwarded-for': ip },
+    );
     if (r.status === 200) return { token: r.body.accessToken, userId: r.body.user.id, email };
     if (r.status !== 429) throw new Error(`login ${email} ${r.status} ${JSON.stringify(r.body)}`);
     await sleep(2000);
@@ -147,7 +159,11 @@ export async function openDoc(token, pageId, { url = COLLAB, timeoutMs = 20_000 
   const doc = new Y.Doc();
   const started = now();
   let authFailed = null;
-  const socket = new HocuspocusProviderWebsocket({ url, WebSocketPolyfill: WebSocket, maxAttempts: 0 });
+  const socket = new HocuspocusProviderWebsocket({
+    url,
+    WebSocketPolyfill: WebSocket,
+    maxAttempts: 0,
+  });
   const provider = new HocuspocusProvider({
     websocketProvider: socket,
     name: t.body.documentName,
@@ -166,7 +182,13 @@ export async function openDoc(token, pageId, { url = COLLAB, timeoutMs = 20_000 
     if (Date.now() > deadline) throw new Error('collab sync timeout');
     await sleep(5);
   }
-  return { provider, socket, doc, syncedMs: now() - started, destroy: () => (provider.destroy(), socket.destroy()) };
+  return {
+    provider,
+    socket,
+    doc,
+    syncedMs: now() - started,
+    destroy: () => (provider.destroy(), socket.destroy()),
+  };
 }
 
 export async function internalCommand(pageId, command) {

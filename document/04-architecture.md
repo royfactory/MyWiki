@@ -190,7 +190,7 @@ Client                              Collab (Hocuspocus)                     DB /
   │                                  │ onLoadDocument: page_documents 읽기 ───▶ │
   │ ◀──── sync step1/2 (문서 상태) ── │                                        │
   │ ◀───▶ update / awareness ─────── │ ◀──── Redis 확장: 다른 인스턴스와 동기화 ─▶ │
-  │                                  │ onStoreDocument(디바운스 2s, 최대 10s)    │
+  │                                  │ onStoreDocument(디바운스 2s, 최대 2s)     │
   │                                  │   → 검증 → 저장 + 파생 추출 (1 트랜잭션) ─▶ │
 ```
 - **티켓**: 클라이언트는 `POST /api/v1/collab/tickets {pageId}`로 60초짜리 1회용 티켓을 받아 연결한다(쿠키를 WebSocket 교차 출처로 보내지 않기 위해, 세아위브 방식).
@@ -331,12 +331,12 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 - 이동 영향 미리 보기: `GET /pages/:id/move-preview?parentId=` → 볼 수 있게 되는·없게 되는 사용자 수.
 
 ### 8.4 검색 (SRCH, ADR-05)
-- `search_docs(page_id, workspace_id, teamspace_id, kind, title, body_text, comment_text, updated_at, …)`에 `pg_bigm` GIN(`title`, `body_text`).
+- `search_docs(page_id, workspace_id, teamspace_id, kind, title, body_text, comment_text, db_text, updated_at, …)`에 `pg_bigm` GIN(`lower(title)`, `lower(body_text)`, `lower(comment_text)`, `lower(db_text)`).
 - 쿼리: `title LIKE likequery(:q)` 가중치 3, `body_text` 1, 댓글 0.5. 후보를 권한 필터(§7.3, `search_docs`와 `pages` 조인) 안에서 뽑고 `bigm_similarity` + 최근성으로 정렬, 상위 20개.
 - 일치 구절: 서버가 `body_text`에서 처음 2곳을 잘라 `<mark>`가 아닌 **오프셋 배열**로 준다(클라이언트가 강조, XSS 방지). 블록 이동용으로 구절의 `blockId`를 함께 준다(`text_content`는 글자가 있는 블록마다 `<글자>\u001F<blockId>\n` 한 줄로 만들고, 검색용 `body_text`는 구분자를 뺀 줄을 이은 것이며 `block_offsets`·`block_ids` 두 배열이 오프셋 → blockId 표다. `@libro/editor` `extract`·`splitTextContent`).
 - 빠른 검색은 `title`만, `pages`의 최근 방문 조인.
 - `SearchProvider` 인터페이스: `index(doc)`, `remove(pageId)`, `query(params, permFilter)`. PG 구현은 같은 트랜잭션에서 갱신. 외부 엔진 구현은 아웃박스로 비동기 + 권한 필터는 결과 페이지 ID를 PG에서 다시 거름.
-- 구현(M3): 영문이 섞이면 `ILIKE`(대소문자 무시), 한글·숫자만이면 pg_bigm 색인을 타는 `LIKE likequery()`. 가중치 제목 3(+`bigm_similarity`)·본문 1·DB 텍스트 0.8·댓글 0.5. 후보는 1000건까지 세고(`total`) 커서는 오프셋. 결과 페이지는 서버가 `can()`으로 한 번 더 거른다(색인이 낡아도 새지 않게). 휴지통·삭제된 팀스페이스 제외. 1글자 검색은 제목만(`titleOnlyApplied`). 필터: 팀스페이스·만든 사람·편집한 사람·수정일(today/7d/30d/범위)·종류(page|row)·제목만·검증된 문서만.
+- 구현(M3, 안정화 보정): 대소문자 무시는 `lower(col) LIKE likequery(lower(q))` — 색인도 `lower()` 식 pg_bigm(05 0009)이라 한글·영문 모두 색인을 탄다(📝 처음에는 영문이 섞이면 `ILIKE`라 순차 스캔이었다, 09 §11.1 P1). 빠른 검색·멘션 페이지 제안도 `pages (lower(title))` 색인. 가중치 제목 3(+`bigm_similarity`)·본문 1·DB 텍스트 0.8·댓글 0.5. 후보는 1000건까지 세고(`total`) 커서는 오프셋. 결과 페이지는 서버가 `can()`으로 한 번 더 거른다(색인이 낡아도 새지 않게). 휴지통·삭제된 팀스페이스 제외. 1글자 검색은 제목만(`titleOnlyApplied`). 필터: 팀스페이스·만든 사람·편집한 사람·수정일(today/7d/30d/범위)·종류(page|row)·제목만·검증된 문서만.
 - 재구축: `pnpm --filter @libro/server search:reindex [--workspace=]` — 페이지를 묶음으로 읽어 UPSERT하므로 서비스 중단이 없다.
 
 ### 8.5 댓글 (CMT, ADR-08)
@@ -401,7 +401,8 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 - 내보내기는 시작할 때의 권한으로 페이지 목록을 정하고, 각 페이지를 읽기 직전에 다시 확인한다.
 - **M5 보안 검토**:
   - H-1: 원본 HTML의 `data-*`는 `data-macro-name`·`data-syntaxhighlighter-params`(Confluence 매크로 판단)만 남기고 지운다(스키마 마커는 변환 단계만 붙인다). 결과의 image·file 노드는 이번 가져오기에서 올린 파일만 남기고, `insertPage`에도 세션 업로드 집합으로 fileFilter를 준다. collab `reason: import`도 trusted가 아니다(`allowFileIds` = 세션 업로드).
-  - M-1: 정규식 대신 한 번 훑기(첫 줄 제목, docx 태그 속성 4KB). worker_threads 시간 제한은 남은 일.
+  - M-1: 정규식 대신 한 번 훑기(첫 줄 제목, docx 태그 속성 4KB). 변환(markdown-it·DOM 파싱·mammoth·스키마 변환)은 `worker_threads`(프로세스당 한 스레드, 작업을 하나씩)에서 돌린다. 파일 하나 60초, 작업 전체 30분(`IO_LIMITS.convertTimeoutMs`·`importTimeoutMs`)을 넘기면 스레드를 끝내고 `IO_TIMEOUT`. 훅은 참조별 결과 표로 넘긴다.
+  - L-3: docx 점검은 필요한 XML 항목만 풀고(나머지는 선언 크기로 상한만 확인), 원본 버퍼는 mammoth에 한 번만 넘긴다.
   - M-2: PDF Chromium 샌드박스 `LIBRO_PDF_SANDBOX`(비우면 운영 true·개발 false — 개발 VM은 user namespace가 없어 끈다, 08 T15).
   - L-1~L-4: 첨부 원본으로 가져오기는 실행·재시도 때 파일 보기 권한을 다시 확인한다. 다운로드는 매번 루트 페이지 `page.export`를 다시 보고 5분짜리로 서명한다. zip 풀린 크기 상한은 200MB이고, PDF 이미지 상한은 더하기 전에 확인한다. 다시 시도도 감사 로그(`data.retry`)를 남긴다.
   - 확인: 대상 루트(팀스페이스 최상위 = 멤버, 개인 공간 = 나)는 `resolveTarget`이 막는다. 가져온 SVG·HTML 첨부는 `detected_mime`이 래스터가 아니면 raw가 attachment + `application/octet-stream`이다.
@@ -441,7 +442,7 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 |---|---|---|
 | 인증 | `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/oidc/start` · `GET /auth/oidc/callback` | AUTH-01~03 |
 | 세션 | `GET /me/sessions` · `DELETE /me/sessions/:id` · `DELETE /me/sessions` | AUTH-03 |
-| 나 | `GET /me` · `PATCH /me` · `PUT /me/avatar` · `GET/PUT /me/settings` | AUTH-04 |
+| 나 | `GET /me` · `PATCH /me` · `PUT /me/avatar` · `GET/PATCH /me/preferences` (UI 설정 `users.preferences.ui`: rowOpenMode·theme·sidebarWidth·sidebarCollapsed·smallTextDefault·fullWidthDefault) | AUTH-04, UX-04 |
 | 부트스트랩 | `GET /bootstrap` (나, 워크스페이스, 내 팀스페이스, 즐겨찾기, 안 읽은 알림 수, 이벤트 커서) | — |
 | 사용자 | `GET /users?q=` (멘션·공유 자동완성) | LINK-01, PERM-04 |
 | 팀스페이스 | `GET/POST /teamspaces` · `GET/PATCH/DELETE /teamspaces/:id` · `POST /teamspaces/:id/archive` · `…/unarchive` · `POST /teamspaces/:id/join` · `POST /teamspaces/:id/leave` | WS-02, 03 |
@@ -469,7 +470,7 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 | DB | `POST /databases` (위치 또는 `inlineIn`) · `GET /databases/:id` · `POST /databases/:id/query {viewId, cursor, overrides?, groupKey?}` | DB-01, 05 |
 | DB 속성 | `POST /databases/:id/properties` · `PATCH/DELETE /databases/:id/properties/:pid` · `GET …/properties/deleted` · `POST …/:pid/restore` · `GET …/:pid/convert-preview?type=` · `POST …/:pid/convert` (202 작업) | DB-02 |
 | DB 보기 | `POST /databases/:id/views` (`duplicateOf`) · `PATCH/DELETE /databases/:id/views/:vid` · `PUT /databases/:id/views/order` · `POST …/views/:vid/move-row` (보드) | DB-03~05 |
-| DB 행 | `POST /databases/:id/rows` · `PATCH /databases/:id/rows/:rowId/values` · `POST /databases/:id/rows/bulk` (삭제·일괄 변경) | DB-03, 06, 07 |
+| DB 행 | `GET /databases/:id/rows/:rowId` (행 하나 + 값 + 사람) · `POST /databases/:id/rows` · `PATCH /databases/:id/rows/:rowId/values` · `POST /databases/:id/rows/bulk` (삭제·일괄 변경) | DB-03, 06, 07 |
 | DB 행 템플릿 | `GET/POST /databases/:id/row-templates` · `PATCH/DELETE …/:tid` | TPL-03 |
 | DB CSV | `POST /databases/csv-uploads` (text/csv) · `POST /databases/import` · `POST /databases/:id/import` · `GET /databases/:id/export.csv?viewId=` | DB-08 |
 | 파일 | `POST /files/uploads` · `POST /files/:id/complete` · `GET /files/:id/url` · `GET /files/:id/raw` (public, 서명) | FILE-01~03 |
@@ -537,6 +538,9 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 | `verification.changed` | 페이지를 볼 수 있는 사람 | `{pageId, verification: VerificationDto | null}` (검증·해제·검증 후 수정됨) |
 | `session.revoked` | 본인 | `{}` → 클라이언트 로그아웃 |
 
+- 휘발성 `db.cell_focus`: 클라이언트 값은 `dbId`·`rowId`·`propertyId`만 받고, `userId`·`name`은 Gateway가 연결 사용자 값으로 덮어쓴다.
+- 큰 CSV 가져오기(worker `db.import_csv`)도 `job.progress`(5% 단위)·`job.completed`(`progress: 100`)를 낸다.
+- 복제(PAGE-05)는 사본 ID를 미리 정해 호스트 본문의 인라인 DB 블록 `databaseView {databaseId, viewId}`를 사본 DB·보기로 바꾼다(Y.Doc → content_json).
 - **권한 필터**: Gateway는 이벤트의 `pageId`(들)로 연결마다 `can(view)`를 확인한다(권한 캐시 사용). 페이지 구독자 이벤트는 `sub`한 연결에만 보낸다. 본인 전용·팀스페이스 이벤트도 비활성 사용자에게는 보내지 않는다. 휘발성 `db.cell_focus`는 보내는 사람도 그 DB를 볼 수 있어야 중계한다.
 
 - 재전송(QA B12): 한 번의 재전송 동안 페이지별·사용자별 판정을 캐시한다(같은 시점의 현재 권한이라 결과가 같다). 1만 건 0.7초(통합 테스트).
@@ -564,7 +568,8 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 | SeaweedFS S3 | **8433** | |
 | Mailpit SMTP / 화면 | **1026** / **8026** | |
 | Mock OIDC | **9180** | |
-| 부하·장애 테스트용 별도 인스턴스 | 4300~4303, postgres 5434, redis 6381 | 사용자 화면과 분리 |
+| QA 스택 | 4300~4303, 웹 5290, postgres 5434, redis 6381 | QA 전용 |
+| 부하·장애 테스트용 별도 인스턴스 | api 4400 · gateway 4401 · worker 4402 · collab 4403/4404(내부 4413/4414), postgres 5435(`sae-a-libro-load-pg`), redis 6382(`sae-a-libro-load-redis`) | 사용자 화면·QA와 분리 (`tests/load/instance.sh`) |
 
 docker compose 프로젝트 이름 `sae-a-libro`, 컨테이너 `sae-a-libro-*`. 포트는 `.env.example`에 적는다.
 
@@ -579,7 +584,7 @@ docker compose 프로젝트 이름 `sae-a-libro`, 컨테이너 `sae-a-libro-*`. 
 
 ### 11.4 관측성
 - 구조화 로그(JSON, 요청 ID, 사용자 ID, 페이지 ID — 본문·토큰·티켓은 남기지 않음)
-- 지표: API 지연, Gateway 연결 수, Collab 열린 문서 수·문서 크기·저장 지연·저장 충돌 수, 작업 큐 길이·실패율, 검색 지연
+- 지표: API 지연, Gateway 연결 수·전달 지연·재전송, Collab 열린 문서 수·문서 크기·저장 지연·저장 충돌·거부된 업데이트, 작업 큐 길이·실패·dead, 검색 지연, DB 풀, Redis 오류, 프로세스(메모리·이벤트 루프) — 역할마다 포트 바로 아래 `/metrics`(Prometheus 텍스트, `Bearer LIBRO_METRICS_TOKEN`, 비면 404), 라벨은 라우트 템플릿·묶은 값만(ID 금지). 이름·알림 규칙은 09 §4.2·§4.3, `infra/monitoring/alerts.yml`
 - 헬스: `/healthz`(살아 있음), `/readyz`(DB·Redis 연결)
 
 ---
@@ -594,6 +599,8 @@ docker compose 프로젝트 이름 `sae-a-libro`, 컨테이너 `sae-a-libro-*`. 
 | 검색 p95 1초 | `pg_bigm` GIN, 권한 필터 배열 연산, 결과 20개 제한 |
 | DB 5,000행 | 타입별 값 컬럼 인덱스, 100행 커서, 가상 스크롤 |
 | 트리 | 자식 지연 로딩, `hasChildren` 계산은 `EXISTS` + 권한 필터 |
+| 이벤트 fan-out (연결 1,000) | 받는 사람마다 `pageRole`(Redis 5분 캐시). 캐시가 비었을 때 사용자와 무관한 페이지 사실(페이지·팀스페이스·경로 부여)은 같은 에포크 안에서 2초, 사용자 활성은 30초 프로세스 안에서 공유 — 판정 규칙(`decide`)은 그대로 (09 §11.1 P2) |
+| 공동 편집 저장 | 2초 디바운스, 계속 편집해도 최대 2초 (COL-05 손실 2초, 09 §11.1 P3) |
 
 ---
 

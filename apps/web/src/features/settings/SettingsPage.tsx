@@ -25,9 +25,10 @@ import {
   uploadAvatar,
   useSessions,
 } from '../../api/me';
-import { errorText, LANGUAGE, LOCALE, setLanguage, t } from '../../i18n';
+import { errorText, LANGUAGE, setLanguage, t } from '../../i18n';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSession } from '../../stores/session';
+import { fmtDateTime } from '../../lib/format';
 
 const TIMEZONES = [
   'Asia/Seoul',
@@ -184,10 +185,7 @@ function Security() {
   const qc = useQueryClient();
   const toast = useToast();
   const fail = (e: unknown) => toast.show({ message: errorText(e), tone: 'danger' });
-  const dt = (iso: string) =>
-    new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(
-      new Date(iso),
-    );
+  const dt = (iso: string) => fmtDateTime(iso);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">

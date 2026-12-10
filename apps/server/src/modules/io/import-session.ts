@@ -25,6 +25,8 @@ import { getPage, sortKeyFor, toTreeItemEvent, type PageRow } from '../pages/pag
 import type { PagesService, ResolvedTarget } from '../pages/pages.service.js';
 import { buildDocument, insertPage } from '../pages/page.writer.js';
 import { stripFileNodes } from '../../collab/file-nodes.js';
+import { convertPool } from './convert/convert-pool.js';
+import type { ConvertTasks, TaskName } from './convert/convert-tasks.js';
 import { snapshotPage } from '../versions/snapshot.js';
 import type { ImportFileRef } from './convert/html-import.js';
 import { IoFailure } from './io-errors.js';
@@ -95,6 +97,15 @@ export class ImportSession {
   fileCount = 0;
   private warnings = new Map<ImportWarningCode, { count: number; details: string[] }>();
   private pendingFiles: PendingFile[] = [];
+  /** M5 보안 M-1: 작업 전체 마감 (IO_LIMITS.importTimeoutMs) */
+  readonly deadline = Date.now() + IO_LIMITS.importTimeoutMs;
+
+  /** 변환을 worker_threads에서 (파일당 IO_LIMITS.convertTimeoutMs, 작업 마감 안에서). 넘기면 IO_TIMEOUT */
+  convert<N extends TaskName>(fn: N, ...args: Parameters<ConvertTasks[N]>) {
+    const left = this.deadline - Date.now();
+    return convertPool().run(fn, args, Math.min(IO_LIMITS.convertTimeoutMs, left));
+  }
+
   /** H-1: 이번 가져오기에서 올린 fileId (본문·첨부는 이것만 허용) */
   private readonly uploadedIds = new Set<string>();
   private maxFileBytes: number = IO_LIMITS.importFileMaxBytes;

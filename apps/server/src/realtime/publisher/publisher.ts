@@ -16,6 +16,7 @@ import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { CONNECTIONS, DB } from '../../common/infra/tokens.js';
 import type { Connections } from '../../common/infra/connections.js';
+import { eventPublishFailures } from '../../common/metrics/metrics.js';
 
 /** 04 §10.4 · 05 §5 워크스페이스 이벤트 채널 */
 export const eventChannel = (ws: string) => `libro:ev:${ws}`;
@@ -173,9 +174,11 @@ export class Publisher {
     try {
       const pipe = this.redis.pipeline();
       for (const e of recorded) pipe.publish(eventChannel(e.ws), JSON.stringify(e));
-      await pipe.exec();
+      const res = await pipe.exec();
+      if (res?.some(([err]) => err)) eventPublishFailures.inc();
     } catch {
       /* Gateway가 seq 구멍·주기 확인으로 DB에서 메운다 */
+      eventPublishFailures.inc();
     }
   }
 

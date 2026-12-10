@@ -9,6 +9,7 @@ export const FILE_GATE_ORIGIN = 'file-gate';
 import type { JSONContent } from '@libro/editor';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { Logger } from '../common/infra/logger.js';
+import { collabStoreConflicts } from '../common/metrics/metrics.js';
 import type { Publisher } from '../realtime/publisher/publisher.js';
 import type { UserRefs } from '../modules/users/user-refs.js';
 import {
@@ -142,6 +143,7 @@ export class DocumentStore {
       } catch (err) {
         if (!(err instanceof VersionConflict) || attempt >= 4) throw err;
         this.conflicts++;
+        collabStoreConflicts.inc();
         const { state } = await this.load(workspaceId, pageId);
         if (state) Y.applyUpdate(doc, state, 'db-merge');
       }

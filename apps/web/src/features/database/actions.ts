@@ -21,5 +21,8 @@ export async function newDatabase(qc: QueryClient, to: PageLocation): Promise<st
 }
 
 /** CSV 가져오기 대화상자 (새 DB 위치) */
-export const useDbDialogs = create<{ csvNew: PageLocation | null }>(() => ({ csvNew: null }));
-export const openCsvImport = (to: PageLocation) => useDbDialogs.setState({ csvNew: to });
+export const useDbDialogs = create<{ csvNew: PageLocation | null; open: boolean; n: number }>(
+  () => ({ csvNew: null, open: false, n: 0 }),
+);
+export const openCsvImport = (to: PageLocation) =>
+  useDbDialogs.setState((s) => ({ csvNew: to, open: true, n: s.n + 1 }));

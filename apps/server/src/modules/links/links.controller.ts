@@ -152,7 +152,7 @@ export class LinksController {
         FROM pages p LEFT JOIN teamspaces t ON t.id = p.teamspace_id
         LEFT JOIN page_visits v ON v.page_id = p.id AND v.user_id = ${a.userId}
        WHERE p.workspace_id = ${ws} AND p.deleted_at IS NULL AND ${visibleClause('p', vis)}
-         ${q.q ? sql`AND p.title ILIKE ${pat}` : sql``}
+         ${q.q ? sql`AND lower(p.title) LIKE likequery(lower(${q.q}))` : sql``}
          ${q.pageId ? sql`AND p.id <> ${q.pageId}` : sql``}
        ORDER BY v.visited_at DESC NULLS LAST, p.updated_at DESC LIMIT ${q.limit}`);
     const { rows: me } = await this.db.execute<{ timezone: string }>(

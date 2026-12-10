@@ -36,7 +36,7 @@ export function QuickAddProperty({ db, onDone }: { db: DatabaseDto; onDone?: () 
     }
   };
   return (
-    <div className="flex w-[260px] flex-col gap-2 p-3">
+    <div className="flex w-65 flex-col gap-2 p-3">
       <Input
         label={t('db.propertyName')}
         value={name}

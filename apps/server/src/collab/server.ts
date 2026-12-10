@@ -22,6 +22,16 @@ import type { Connections } from '../common/infra/connections.js';
 import type { Logger } from '../common/infra/logger.js';
 import { stripBasePath } from '../common/infra/base-path.js';
 import { handleOpsRequest } from '../common/infra/ops-http.js';
+import {
+  collabConnections,
+  collabDocuments,
+  collabDocumentSize,
+  collabStoreDuration,
+  collabStoreFailures,
+  collabUpdatesRejected,
+  installRoleMetrics,
+  redisErrors,
+} from '../common/metrics/metrics.js';
 import { consumeTicket } from '../common/auth/tickets.js';
 import { SessionService } from '../common/auth/session.service.js';
 import { COLLAB_PERM_CHANNEL, PermissionService } from '../common/permission/permission.service.js';
@@ -45,7 +55,7 @@ import {
 
 // 04 §6 공동 편집 서버 (Hocuspocus, 포트 4203, 경로 {base}collab).
 // - onAuthenticate: collab 티켓(60초 1회용) + can() → edit 미만·잠금이면 readOnly (COL-01)
-// - onLoadDocument / onStoreDocument: page_documents (2초 디바운스, 최대 10초, doc_version 낙관적 잠금)
+// - onLoadDocument / onStoreDocument: page_documents (2초 디바운스, 최대 2초, doc_version 낙관적 잠금)
 // - 권한 재평가: libro:collab:perm, 세션 폐기: libro:user:* (COL-07, AUTH-03)
 // - 내부 명령: POST /internal/docs/:pageId/commands (서비스 토큰, 04 §6.4)
 
@@ -292,6 +302,7 @@ export function createCollabServer(o: CollabServerOptions) {
           { pageId: connection.context?.pageId, userId: connection.context?.userId },
           'collab: 읽기 전용 연결의 업데이트',
         );
+        collabUpdatesRejected.inc({ reason: 'read_only' });
         throw closeError(COLLAB_CLOSE.readOnlyViolation, 'read-only');
       }
       // COL-06 10MB를 넘는 문서는 크기를 늘리는 업데이트를 거부한다 (적용 전에 크기를 재 본다)
@@ -311,6 +322,7 @@ export function createCollabServer(o: CollabServerOptions) {
             connection.sendStateless(
               statusMessage({ type: 'doc.too_large', bytes: after, limit: LIMITS.docMaxBytes }),
             );
+            collabUpdatesRejected.inc({ reason: 'too_large' });
             throw closeError(COLLAB_CLOSE.tooLarge, 'too-large');
           }
           sizes.set(document.name, after);
@@ -374,6 +386,7 @@ export function createCollabServer(o: CollabServerOptions) {
         ? { trusted: true }
         : { editors: [...new Set([...(editors ?? []), ...(userId ? [userId] : [])])] };
     let r;
+    const timer = collabStoreDuration.startTimer();
     try {
       r = await store.store(
         ws,
@@ -383,7 +396,10 @@ export function createCollabServer(o: CollabServerOptions) {
         'editors' in gate && gate.editors.length === 0 ? { trusted: true } : gate,
         mentionActor,
       );
+      timer({ outcome: 'ok' });
     } catch (err) {
+      timer({ outcome: 'error' });
+      collabStoreFailures.inc();
       // 저장 실패 시 다음 저장에서 다시 확인하도록 편집자 목록을 되돌린다
       if (editors)
         editorsSince.set(
@@ -393,6 +409,7 @@ export function createCollabServer(o: CollabServerOptions) {
       throw err;
     }
     sizes.set(document.name, r.bytes);
+    if (!r.skipped) collabDocumentSize.observe(undefined, r.bytes);
     // VER-01 버전 스냅샷 판단용 편집 기록 (서버 명령은 자체 스냅샷을 만든다)
     if (!r.skipped && !trusted)
       await recordEdit(connections.redis, ws, pageId, 'editors' in gate ? gate.editors : []).catch(
@@ -454,7 +471,11 @@ export function createCollabServer(o: CollabServerOptions) {
   }
 
   const subscriber = new Redis(config.LIBRO_REDIS_URL, { maxRetriesPerRequest: null });
-  subscriber.on('error', () => {});
+  subscriber.on('error', () => redisErrors.inc({ client: 'subscriber' }));
+  // 09 §4.2 (긁을 때 계산)
+  installRoleMetrics('collab', o.version, connections.pool);
+  collabDocuments.setCollector(() => [[{}, hocuspocus.getDocumentsCount()]]);
+  collabConnections.setCollector(() => [[{}, hocuspocus.getConnectionsCount()]]);
   subscriber.on('message', (channel, raw) => {
     try {
       const msg = JSON.parse(raw) as {
@@ -594,6 +615,7 @@ export function createCollabServer(o: CollabServerOptions) {
         version: o.version,
         conn: connections,
         basePrefixes: config.basePrefixes,
+        metricsToken: config.LIBRO_METRICS_TOKEN,
       })
     )
       return;

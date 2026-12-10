@@ -83,6 +83,10 @@ const D =
 const ROUTES: Record<string, RouteSpec> = {
   'GET /healthz': { access: 'public', why: '헬스 (04 §9.2)' },
   'GET /readyz': { access: 'public', why: '헬스' },
+  'GET /metrics': {
+    access: 'public',
+    why: '09 §4.2 전역 접두사 밖(포트 바로 아래), Bearer LIBRO_METRICS_TOKEN — 없거나 틀리면 404 (metrics.test)',
+  },
   'POST /auth/login': { access: 'public', why: '로그인 (LIBRO_DEV_LOGIN)' },
   'POST /auth/refresh': { access: 'public', why: 'Refresh 쿠키로 인증' },
   'GET /files/:id/raw': { access: 'public', why: 'HMAC 서명(5분)으로만 연다 (FILE-03)' },
@@ -121,6 +125,8 @@ const ROUTES: Record<string, RouteSpec> = {
   'GET /me/recent': { access: 'self', why: 'visibleClause' },
   'GET /home': { access: 'self', why: 'visibleClause' },
   'GET /me/sidebar': { access: 'self' },
+  'GET /me/preferences': { access: 'self' },
+  'PATCH /me/preferences': { access: 'self' },
   'PUT /me/sidebar': { access: 'self', why: '볼 수 있는 팀스페이스만 남긴다' },
   'GET /private/tree': { access: 'self', why: '내 개인 공간만' },
   'GET /shared-with-me': { access: 'self', why: 'visibleClause' },
@@ -408,6 +414,7 @@ const ROUTES: Record<string, RouteSpec> = {
   'DELETE /databases/:id/views/:vid': { access: 'db.edit', why: '없는 보기 404' },
   'POST /databases/:id/views/:vid/move-row': { access: 'db.edit', why: '없는 보기·행 404' },
   'POST /databases/:id/rows': { access: 'db.edit', dbCall: D('POST', '/rows', {}) },
+  'GET /databases/:id/rows/:rowId': { access: 'page.read', why: '없는 행·다른 DB의 행 404' },
   'PATCH /databases/:id/rows/:rowId/values': { access: 'db.edit', why: '없는 행 404' },
   'POST /databases/:id/rows/bulk': {
     access: 'db.edit',
@@ -602,6 +609,7 @@ describe('PERM-06 모든 경로 권한 분류', () => {
       [
         'GET /healthz',
         'GET /readyz',
+        'GET /metrics',
         'POST /auth/login',
         'POST /auth/refresh',
         'GET /files/:id/raw',

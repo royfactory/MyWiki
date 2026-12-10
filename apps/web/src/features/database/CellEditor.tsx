@@ -14,7 +14,15 @@ import { t } from '../../i18n';
 import { composing } from '../../lib/keys';
 import { useSession } from '../../stores/session';
 import { PersonChip, Tag } from './CellView';
-import { asIds, isDateValue, nextColor, newOptionId, options } from './format';
+import {
+  asIds,
+  isDateValue,
+  isoToZonedInput,
+  nextColor,
+  newOptionId,
+  options,
+  zonedInputToIso,
+} from './format';
 
 // DB-03 셀 편집기: Enter 확정, Esc 취소, Tab 확정 후 다음 셀. 한글 조합 중에는 키를 처리하지 않는다
 
@@ -50,7 +58,8 @@ export function CellEditor(p: CellEditorProps) {
   }
 }
 
-const panel = 'rounded-sm bg-canvas text-sm text-primary shadow-menu outline-2 outline-focus';
+const panel =
+  'rounded-sm bg-canvas text-ui-body text-primary shadow-menu outline-2 outline-solid outline-focus';
 
 /** Tab·Shift+Tab·Enter·Esc 공통 (true면 처리함) */
 function navKey(
@@ -141,12 +150,12 @@ function TextEditor({ prop, value, onCommit, onCancel, label, initialText }: Cel
             commit(null);
         }}
         className={cn(
-          'h-9 w-full min-w-[200px] bg-transparent px-2 outline-none',
+          'h-9 w-full min-w-50 bg-transparent px-2 outline-none',
           isNum && 'text-right tabular-nums',
         )}
       />
       {error && (
-        <p id={errId} role="alert" className="px-2 pb-1 text-xs text-danger">
+        <p id={errId} role="alert" className="px-2 pb-1 text-ui-caption text-danger">
           {error}
         </p>
       )}
@@ -249,7 +258,7 @@ function OptionEditor({
   const activeId = items[active] ? `${listId}-${active}` : undefined;
   return (
     <div
-      className={cn(panel, 'w-[280px]')}
+      className={cn(panel, 'w-70')}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !done.current) {
           if (multi) commitMulti(null);
@@ -271,7 +280,7 @@ function OptionEditor({
                   type="button"
                   aria-label={t('db.removeValue', { name: o.name })}
                   onClick={() => setPicked((c) => c.filter((x) => x !== id))}
-                  className="ml-0.5 rounded-xs p-0.5 text-tertiary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+                  className="ml-0.5 rounded-xs p-0.5 text-tertiary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <X size={12} aria-hidden />
                 </button>
@@ -317,8 +326,7 @@ function OptionEditor({
               onClick={() => void choose(i)}
               className={cn(
                 'relative flex h-8 cursor-default items-center gap-2 rounded-sm px-2',
-                i === active &&
-                  'bg-selection before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-action-primary',
+                i === active && 'menu-selected',
               )}
             >
               {it.kind === 'opt' ? (
@@ -372,7 +380,7 @@ function PersonEditor({ prop, value, users, onCommit, onCancel, label }: CellEdi
   };
   return (
     <div
-      className={cn(panel, 'w-[300px]')}
+      className={cn(panel, 'w-75')}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commit(null);
       }}
@@ -386,7 +394,7 @@ function PersonEditor({ prop, value, users, onCommit, onCancel, label }: CellEdi
                 type="button"
                 aria-label={t('db.removeValue', { name: known[id]?.name ?? '' })}
                 onClick={() => setPicked((c) => c.filter((x) => x !== id))}
-                className="rounded-xs p-0.5 text-tertiary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+                className="rounded-xs p-0.5 text-tertiary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
               >
                 <X size={12} aria-hidden />
               </button>
@@ -445,12 +453,17 @@ function PersonEditor({ prop, value, users, onCommit, onCancel, label }: CellEdi
             onClick={() => toggle(u)}
             className={cn(
               'relative flex h-8 cursor-default items-center gap-2 rounded-sm px-2',
-              i === active &&
-                'bg-selection before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-action-primary',
+              i === active && 'menu-selected',
             )}
           >
             <PersonChip id={u.id} user={u} />
-            {u.id === me?.id && <span className="text-xs text-tertiary">{t('db.me')}</span>}
+            {u.id === me?.id && (
+              <span
+                className={cn('text-ui-caption', i === active ? 'text-secondary' : 'text-tertiary')}
+              >
+                {t('db.me')}
+              </span>
+            )}
             <span className="flex-1" />
             {picked.includes(u.id) && <Check size={14} aria-hidden className="text-secondary" />}
           </li>
@@ -462,19 +475,16 @@ function PersonEditor({ prop, value, users, onCommit, onCancel, label }: CellEdi
 
 // ── 날짜 ────────────────────────────────────────────────
 
+// 시각은 사용자 프로필 시간대 벽시계로 보이고 받는다 (lib/format)
 const toInput = (s: string | null | undefined, time: boolean) => {
   if (!s) return '';
-  if (!time) return s.slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s}T09:00`;
-  const d = new Date(s);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(s);
+  if (!time) return dateOnly ? s : isoToZonedInput(s).slice(0, 10);
+  return dateOnly ? `${s}T09:00` : isoToZonedInput(s);
 };
 const fromInput = (s: string, time: boolean): string | null => {
   if (!s) return null;
-  if (!time) return s;
-  const d = new Date(s);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  return time ? zonedInputToIso(s) : s;
 };
 
 function DateEditor({ prop, value, onCommit, onCancel, label }: CellEditorProps) {
@@ -500,7 +510,7 @@ function DateEditor({ prop, value, onCommit, onCancel, label }: CellEditorProps)
     <div
       role="group"
       aria-label={label}
-      className={cn(panel, 'flex w-[280px] flex-col gap-2 p-2')}
+      className={cn(panel, 'flex w-70 flex-col gap-2 p-2')}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commit(null);
       }}
@@ -511,24 +521,24 @@ function DateEditor({ prop, value, onCommit, onCancel, label }: CellEditorProps)
         })
       }
     >
-      <label className="flex flex-col gap-1 text-xs text-secondary">
+      <label className="flex flex-col gap-1 text-ui-caption text-secondary">
         {withEnd ? t('db.dateStart') : prop.name}
         <input
           ref={ref}
           type={type}
           value={start}
           onChange={(e) => setStart(e.target.value)}
-          className="h-8 rounded-sm border border-line-strong bg-canvas px-2 text-sm text-primary focus-visible:outline-2 focus-visible:outline-focus"
+          className="h-8 rounded-sm border border-line-strong bg-canvas px-2 text-ui-body text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         />
       </label>
       {withEnd && (
-        <label className="flex flex-col gap-1 text-xs text-secondary">
+        <label className="flex flex-col gap-1 text-ui-caption text-secondary">
           {t('db.dateEnd')}
           <input
             type={type}
             value={end}
             onChange={(e) => setEnd(e.target.value)}
-            className="h-8 rounded-sm border border-line-strong bg-canvas px-2 text-sm text-primary focus-visible:outline-2 focus-visible:outline-focus"
+            className="h-8 rounded-sm border border-line-strong bg-canvas px-2 text-ui-body text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
           />
         </label>
       )}
@@ -541,14 +551,14 @@ function DateEditor({ prop, value, onCommit, onCancel, label }: CellEditorProps)
             done.current = true;
             onCommit(null, null);
           }}
-          className="h-7 rounded-sm px-2 text-xs text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+          className="h-7 rounded-sm px-2 text-ui-caption text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           {t('db.clear')}
         </button>
         <button
           type="button"
           onClick={() => commit(null)}
-          className="h-7 rounded-sm bg-action-primary px-2.5 text-xs font-semibold text-on-brand hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="h-7 rounded-sm bg-action-primary px-2.5 text-ui-caption font-semibold text-on-brand hover:bg-action-primary-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           {t('db.done')}
         </button>

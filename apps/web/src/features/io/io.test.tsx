@@ -62,6 +62,8 @@ const exportJob = (over: Partial<ExportJobDto> = {}): ExportJobDto => ({
 let calls: { url: string; init: RequestInit }[] = [];
 let respond: (url: string, init: RequestInit) => Response | undefined = () => undefined;
 let puts: { url: string; headers: Record<string, string> }[] = [];
+let holdUpload = false;
+let aborted = 0;
 
 /** 업로드는 XHR(진행률) — 가짜 */
 class FakeXhr {
@@ -78,11 +80,15 @@ class FakeXhr {
   setRequestHeader(k: string, v: string) {
     this.headers[k] = v;
   }
-  abort() {}
+  abort() {
+    aborted++;
+    this.onabort?.();
+  }
   send() {
     puts.push({ url: this.url, headers: this.headers });
     this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 } as ProgressEvent);
     this.status = 200;
+    if (holdUpload) return; // H3 테스트: 업로드가 끝나지 않은 채로
     setTimeout(() => this.onload?.(), 0);
   }
 }
@@ -143,6 +149,8 @@ beforeEach(() => {
   useIoDialogs.setState({ dialog: null });
   useDbDialogs.setState({ csvNew: null });
   respond = () => undefined;
+  holdUpload = false;
+  aborted = 0;
 });
 afterEach(() => {
   setSession(null);
@@ -300,9 +308,67 @@ describe('IO-01·02·03 가져오기 대화상자', () => {
         }),
       }),
     );
-    expect(await within(dlg).findByRole('alert')).toHaveTextContent('깨진 파일');
+    expect(await within(dlg).findByText(/깨진 파일/)).toBeInTheDocument();
+    expect(within(dlg).getByRole('status')).toHaveTextContent('가져오지 못했습니다.');
     await userEvent.click(within(dlg).getByRole('button', { name: '다시 시도' }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/retry'))).toBe(true));
+  });
+});
+
+describe('관리·M5 디자인 검토 (IO)', () => {
+  it('H3 업로드 중에는 "업로드 취소"(닫기·Esc도 확인 후 취소), 작업이 생긴 뒤에만 "닫고 계속 진행"', async () => {
+    setup();
+    holdUpload = true;
+    renderRoutes(routes, '/');
+    await screen.findByRole('navigation', { name: '사이드바' });
+    act(() => useIoDialogs.getState().openImport({ kind: 'private' }));
+    const dlg = await screen.findByRole('dialog', { name: '가져오기' });
+    await userEvent.upload(within(dlg).getByLabelText('파일 고르기'), file('a.md'));
+    await userEvent.click(within(dlg).getByRole('button', { name: '가져오기' }));
+    // M3: 단계가 바뀌면 상시 상태 영역으로 포커스
+    const status = await within(dlg).findByRole('status');
+    await waitFor(() => expect(status).toHaveTextContent('a.md 올리는 중'));
+    expect(within(dlg).queryByRole('button', { name: '닫고 계속 진행' })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    const confirm = await screen.findByRole('dialog', { name: '업로드를 취소할까요?' });
+    await userEvent.click(within(confirm).getByRole('button', { name: '계속 올리기' }));
+    expect(screen.getByRole('dialog', { name: '가져오기' })).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole('button', { name: '업로드 취소' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: '업로드를 취소할까요?' })).getByRole(
+        'button',
+        { name: '업로드 취소' },
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(aborted).toBe(1);
+    expect(calls.some((c) => c.url.endsWith('/imports') && c.init.method === 'POST')).toBe(false);
+  });
+
+  it('M3 가져오기가 끝나면 기본 동작("열기")으로 포커스', async () => {
+    setup();
+    const { qc } = renderRoutes(routes, '/');
+    await screen.findByRole('navigation', { name: '사이드바' });
+    act(() => useIoDialogs.getState().openImport({ kind: 'private' }));
+    const dlg = await screen.findByRole('dialog', { name: '가져오기' });
+    await userEvent.upload(within(dlg).getByLabelText('파일 고르기'), file('a.md'));
+    await userEvent.click(within(dlg).getByRole('button', { name: '가져오기' }));
+    await within(dlg).findByRole('button', { name: '닫고 계속 진행' });
+    act(() =>
+      applyIoJobEvent(qc, 'job.completed', {
+        jobId: U(1),
+        kind: 'io.import',
+        job: importJob({
+          status: 'done',
+          progress: 100,
+          rootPageId: U(30),
+          report: { pageCount: 1, fileCount: 0, warnings: [] },
+        }),
+      }),
+    );
+    const open = await within(dlg).findByRole('button', { name: '열기' });
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(within(dlg).getByRole('status')).toHaveTextContent('가져오기를 마쳤습니다.');
   });
 });
 
@@ -352,7 +418,7 @@ describe('IO-04·05 내보내기', () => {
       }),
     );
     expect(await within(dlg).findByText(/분기 보고서\.pdf/)).toBeInTheDocument();
-    expect(dlg).toHaveTextContent('24시간');
+    expect(dlg).toHaveTextContent('까지 받을 수 있습니다');
     await userEvent.click(within(dlg).getByRole('button', { name: '다운로드' }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/download'))).toBe(true));
   });

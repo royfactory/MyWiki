@@ -90,13 +90,15 @@ const Env = z.object({
   /** API → collab 내부 명령 서비스 토큰 (32자 이상) */
   LIBRO_INTERNAL_TOKEN: z.string().min(32),
   LIBRO_TRUST_PROXY: TrustProxy.default(false),
+  /** 09 §4.2 `/metrics` Bearer 토큰 (32자 이상). 비우면 /metrics는 404 */
+  LIBRO_METRICS_TOKEN: unsetIfEmpty(z.string().min(32).optional()),
   // 인증
   LIBRO_JWT_SECRET: z.string().min(32),
   /** AUTH-01 더미 계정 로그인. 운영에서 켜면 기동 거부 */
   LIBRO_DEV_LOGIN: bool.default(false),
   LIBRO_COOKIE_SECURE: bool.optional(),
   /** M5 보안 M-2 PDF 렌더 Chromium 샌드박스. 비우면 운영 true·개발 false (이 VM은 샌드박스를 못 쓴다) */
-  LIBRO_PDF_SANDBOX: bool.optional(),
+  LIBRO_PDF_SANDBOX: unsetIfEmpty(bool.optional()),
   LIBRO_AUTH_OIDC_ISSUER: unsetIfEmpty(z.url().optional()),
   LIBRO_AUTH_OIDC_CLIENT_ID: unsetIfEmpty(z.string().optional()),
   LIBRO_AUTH_OIDC_CLIENT_SECRET: unsetIfEmpty(z.string().optional()),
@@ -192,6 +194,14 @@ export function productionIssues(c: Parsed): Array<[string, string]> {
     c.LIBRO_INTERNAL_TOKEN === c.LIBRO_JWT_SECRET,
     'LIBRO_INTERNAL_TOKEN',
     'JWT 키와 같은 값을 쓸 수 없습니다',
+  );
+  add(
+    !!c.LIBRO_METRICS_TOKEN &&
+      (changeMe(c.LIBRO_METRICS_TOKEN) ||
+        c.LIBRO_METRICS_TOKEN === c.LIBRO_JWT_SECRET ||
+        c.LIBRO_METRICS_TOKEN === c.LIBRO_INTERNAL_TOKEN),
+    'LIBRO_METRICS_TOKEN',
+    '개발값이거나 다른 비밀과 같은 값을 쓸 수 없습니다',
   );
   add(c.LIBRO_S3_ACCESS_KEY === DEV_VALUES.s3AccessKey, 'LIBRO_S3_ACCESS_KEY');
   add(c.LIBRO_S3_SECRET_KEY === DEV_VALUES.s3SecretKey, 'LIBRO_S3_SECRET_KEY');

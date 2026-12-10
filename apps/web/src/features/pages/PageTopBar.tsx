@@ -166,14 +166,16 @@ export function PageTopBar({
       disabled: !editable,
       onSelect: () => void patch({ smallText: !page.smallText }),
     },
-    { group: t('page.font') },
-    ...(['default', 'serif', 'mono'] as const).map((f) => ({
-      key: `font-${f}`,
-      label: t(`page.font.${f}`),
-      checked: page.font === f,
-      disabled: !editable,
-      onSelect: () => void patch({ font: f }),
-    })),
+    {
+      radio: t('page.font'),
+      value: page.font,
+      onValueChange: (f) => void patch({ font: f as 'default' | 'serif' | 'mono' }),
+      options: (['default', 'serif', 'mono'] as const).map((f) => ({
+        value: f,
+        label: t(`page.font.${f}`),
+        disabled: !editable,
+      })),
+    },
     'separator',
     ...(can('page.lock')
       ? [

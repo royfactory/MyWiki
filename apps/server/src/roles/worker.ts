@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { handleOpsRequest } from '../common/infra/ops-http.js';
+import { installJobQueueMetrics, installRoleMetrics } from '../common/metrics/metrics.js';
 import { createConvert, createMail, createStorage } from '../common/infra/providers.js';
 import { cleanupIoResults } from '../jobs/io.js';
 import { PermissionService } from '../common/permission/permission.service.js';
@@ -62,43 +63,47 @@ export function createJobRunner({ config, connections, logger }: RoleContext) {
     processor,
   );
   const convert = createConvert(config);
-  const runner = new JobRunner({
+  const handlers = createJobHandlers({
+    mail,
+    logger,
     db: connections.db,
-    blocking: connections.redis.duplicate(),
-    handlers: createJobHandlers({
-      mail,
-      logger,
+    storage,
+    publisher,
+    pages,
+    redis: connections.redis,
+    perms,
+    users,
+    dbs,
+    csv,
+    // IO-01~06 (PDF는 Playwright Chromium, 처음 쓸 때 띄운다)
+    io: {
       db: connections.db,
       storage,
       publisher,
-      pages,
-      redis: connections.redis,
       perms,
+      pages,
       users,
-      dbs,
-      csv,
-      // IO-01~06 (PDF는 Playwright Chromium, 처음 쓸 때 띄운다)
-      io: {
-        db: connections.db,
-        storage,
-        publisher,
-        perms,
-        pages,
-        users,
-        processor,
-        collab,
-        convert,
-        logger,
-        appUrl: `${config.LIBRO_WEB_ORIGIN}${config.LIBRO_BASE_PATH}`,
-      },
-    }),
+      processor,
+      collab,
+      convert,
+      logger,
+      appUrl: `${config.LIBRO_WEB_ORIGIN}${config.LIBRO_BASE_PATH}`,
+    },
+  });
+  const runner = new JobRunner({
+    db: connections.db,
+    blocking: connections.redis.duplicate(),
+    handlers,
     logger,
   });
+  // 09 §4.2 큐 길이·dead 수 (종류별)
+  installJobQueueMetrics(connections.pool, Object.keys(handlers));
   return { runner, mail, storage, perms, publisher, convert };
 }
 
 export async function startWorker(ctx: RoleContext) {
   const { runner, mail, perms, storage, publisher, convert } = createJobRunner(ctx);
+  installRoleMetrics('worker', ctx.version, ctx.connections.pool);
   runner.start();
   const cron = new CronScheduler({ pool: ctx.connections.pool, logger: ctx.logger });
   cron.start([
@@ -140,6 +145,7 @@ export async function startWorker(ctx: RoleContext) {
         version: ctx.version,
         conn: ctx.connections,
         basePrefixes: ctx.config.basePrefixes,
+        metricsToken: ctx.config.LIBRO_METRICS_TOKEN,
       })
         .then((h) => {
           if (!h && !res.headersSent) res.writeHead(404).end();

@@ -1,6 +1,6 @@
 import * as M from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cn } from '../cn.js';
 
 export interface MenuItem {
@@ -15,7 +15,17 @@ export interface MenuItem {
   /** 단축키 표시 (예: "Ctrl+D") */
   shortcut?: string;
 }
-export type MenuEntry = MenuItem | 'separator' | { group: string };
+/**
+ * 하나만 고르는 항목 묶음 (Radix RadioGroup → role=menuitemradio + aria-checked). 테마·언어·글꼴·여는 방식처럼
+ * 여러 값 중 하나일 때. label은 묶음 제목(보이는 머리글 + 그룹 이름)
+ */
+export interface MenuRadioGroup {
+  radio: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  options: { value: string; label: string; icon?: ReactNode; disabled?: boolean }[];
+}
+export type MenuEntry = MenuItem | MenuRadioGroup | 'separator' | { group: string };
 
 export interface MenuProps {
   /** 트리거 버튼 하나. aria-haspopup/expanded는 Radix가 붙인다 */
@@ -46,6 +56,7 @@ export function Menu({
   onOpenChange,
   width = 220,
 }: MenuProps) {
+  const menuId = useId();
   return (
     <M.Root
       modal={false}
@@ -68,6 +79,43 @@ export function Menu({
           {items.map((e, i) => {
             if (e === 'separator')
               return <M.Separator key={`sep-${i}`} className="my-1 h-px bg-line" />;
+            if ('radio' in e) {
+              const gid = `${menuId}-r${i}`;
+              return (
+                <div key={`r-${i}`}>
+                  <M.Label
+                    id={gid}
+                    className="px-2 pt-2 pb-1 text-ui-caption font-semibold text-tertiary"
+                  >
+                    {e.radio}
+                  </M.Label>
+                  <M.RadioGroup
+                    value={e.value}
+                    onValueChange={e.onValueChange}
+                    aria-labelledby={gid}
+                  >
+                    {e.options.map((o) => (
+                      <M.RadioItem
+                        key={o.value}
+                        value={o.value}
+                        disabled={o.disabled}
+                        className={cn(itemClass, 'pl-8')}
+                      >
+                        <M.ItemIndicator className="absolute left-2 inline-flex">
+                          <Check size={15} aria-hidden />
+                        </M.ItemIndicator>
+                        {o.icon && (
+                          <span aria-hidden className="inline-flex text-secondary">
+                            {o.icon}
+                          </span>
+                        )}
+                        <span className="flex-1 truncate">{o.label}</span>
+                      </M.RadioItem>
+                    ))}
+                  </M.RadioGroup>
+                </div>
+              );
+            }
             if ('group' in e)
               return (
                 <M.Label

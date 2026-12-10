@@ -7,7 +7,13 @@ export { Select, type SelectOption, type SelectProps } from './components/Select
 export { Checkbox, type CheckboxProps } from './components/Checkbox.js';
 export { Switch, type SwitchProps } from './components/Switch.js';
 export { Tooltip, TooltipProvider, type TooltipProps } from './components/Tooltip.js';
-export { Menu, type MenuEntry, type MenuItem, type MenuProps } from './components/Menu.js';
+export {
+  Menu,
+  type MenuEntry,
+  type MenuItem,
+  type MenuProps,
+  type MenuRadioGroup,
+} from './components/Menu.js';
 export { CommandDialog, Dialog, type DialogProps } from './components/Dialog.js';
 export { Popover, type PopoverProps } from './components/Popover.js';
 export {

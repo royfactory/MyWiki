@@ -1,0 +1,157 @@
+# 세아리브로 Prometheus 알림 규칙 (예시) — 09 §4.3 표와 같은 내용. 임계값은 잠정값(08 T6·T12), 운영 측정 후 다시 정한다.
+# 수집: 역할마다 포트 바로 아래 GET /metrics, Authorization: Bearer $LIBRO_METRICS_TOKEN (09 §4.2)
+#   scrape_configs 예: job_name 'libro-api'(:4200) · 'libro-gateway'(:4201) · 'libro-worker'(:4202) · 'libro-collab'(:4203)
+#   authorization: { type: Bearer, credentials_file: /etc/prometheus/libro-metrics-token }
+# runbook은 document/09-operations.md 절 번호.
+groups:
+  - name: libro-availability
+    rules:
+      - alert: LibroTargetDown
+        expr: up{job=~"libro-.*"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $labels.job }} {{ $labels.instance }} 지표 수집 실패(프로세스 다운 또는 토큰 불일치)'
+          runbook: '09-operations.md §7.1'
+      - alert: LibroApi5xxHigh
+        expr: |
+          sum(rate(libro_http_requests_total{status="5xx"}[5m]))
+            / clamp_min(sum(rate(libro_http_requests_total[5m])), 1e-9) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'API 5xx 비율 {{ $value | humanizePercentage }} (> 2%, 5분)'
+          runbook: '09-operations.md §7.3'
+
+  - name: libro-latency
+    rules:
+      - alert: LibroApiLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(libro_http_request_duration_seconds_bucket{route!="unmatched"}[5m]))) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'API p95 {{ $value | humanizeDuration }} (> 1초, 5분)'
+          runbook: '09-operations.md §7.3'
+      - alert: LibroQuickSearchSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(libro_search_duration_seconds_bucket{kind="quick"}[10m]))) > 0.3
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '빠른 검색 p95 {{ $value | humanizeDuration }} (NFR-04 0.3초)'
+          runbook: '09-operations.md §7.5'
+      - alert: LibroFullSearchSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(libro_search_duration_seconds_bucket{kind="full"}[10m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '전체 검색 p95 {{ $value | humanizeDuration }} (NFR-04 1초)'
+          runbook: '09-operations.md §7.5'
+      - alert: LibroGatewayDeliverySlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(libro_gateway_event_delivery_seconds_bucket[5m]))) > 2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '이벤트 전달 p95 {{ $value | humanizeDuration }} (> 2초)'
+          runbook: '09-operations.md §7.6'
+      - alert: LibroEventLoopBlocked
+        expr: libro_nodejs_eventloop_delay_seconds{stat="p99"} > 0.2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.job }} 이벤트 루프 p99 지연 {{ $value | humanizeDuration }} (> 200ms)'
+          runbook: '09-operations.md §7.6'
+
+  - name: libro-collab
+    rules:
+      - alert: LibroCollabStoreFailing
+        expr: increase(libro_collab_store_failures_total[5m]) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: '공동 편집 저장 실패가 5분 넘게 이어짐 (문서는 메모리에 남아 있음, 재시작 금지)'
+          runbook: '09-operations.md §7.3'
+      - alert: LibroCollabStoreSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(libro_collab_store_duration_seconds_bucket{outcome="ok"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '문서 저장 p95 {{ $value | humanizeDuration }} (> 1초 — 손실 창 2초 목표, COL-05)'
+          runbook: '09-operations.md §7.3'
+      - alert: LibroCollabConflictsHigh
+        expr: sum(rate(libro_collab_store_conflicts_total[10m])) > 0.5
+        for: 10m
+        labels: { severity: info }
+        annotations:
+          summary: '저장 충돌 초당 {{ $value }} — 같은 문서가 여러 collab에 나뉨(문서 ID 해시 라우팅 확인)'
+          runbook: '09-operations.md §1'
+      - alert: LibroCollabTooLargeRejects
+        expr: increase(libro_collab_updates_rejected_total{reason="too_large"}[1h]) > 10
+        labels: { severity: info }
+        annotations:
+          summary: '10MB 초과로 거부된 업데이트 {{ $value }}건/시간 (COL-06)'
+          runbook: '09-operations.md §4.3'
+
+  - name: libro-worker
+    rules:
+      - alert: LibroJobsBacklog
+        expr: sum(libro_jobs_queued{state="ready"}) > 1000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '실행 가능한 작업 {{ $value }}개 적체 (> 1,000, 10분)'
+          runbook: '09-operations.md §7.4'
+      - alert: LibroJobsStuck
+        expr: max(libro_jobs_oldest_ready_seconds) > 600
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: '가장 오래된 실행 가능 작업이 {{ $value | humanizeDuration }} 대기 — worker 멈춤 의심'
+          runbook: '09-operations.md §7.4'
+      - alert: LibroJobsDeadIncreased
+        expr: sum by (type) (delta(libro_jobs_queued{state="dead"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.type }} 작업이 5회 실패해 dead가 됨'
+          runbook: '09-operations.md §7.4'
+      - alert: LibroCronFailing
+        expr: increase(libro_cron_failures_total[1h]) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: '주기 작업 {{ $labels.task }} 실패 {{ $value }}회/시간'
+          runbook: '09-operations.md §8'
+
+  - name: libro-dependencies
+    rules:
+      - alert: LibroDbPoolSaturated
+        expr: max by (job, instance) (libro_db_pool_connections{state="waiting"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.job }} DB 풀 대기가 5분 넘게 이어짐 (풀 크기·느린 질의 확인)'
+          runbook: '09-operations.md §7.3'
+      - alert: LibroRedisErrors
+        expr: sum by (job) (increase(libro_redis_errors_total[5m])) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.job }} Redis 연결 오류가 5분 넘게 이어짐'
+          runbook: '09-operations.md §7.2'
+      - alert: LibroEventPublishFailing
+        expr: increase(libro_event_publish_failures_total[5m]) > 0
+        for: 5m
+        labels: { severity: info }
+        annotations:
+          summary: 'PUBLISH 실패 — 이벤트는 Gateway가 DB에서 메우지만 늦어진다'
+          runbook: '09-operations.md §7.2'
+      - alert: LibroMemoryHigh
+        expr: libro_process_memory_bytes{type="rss"} > 1.5e9
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.job }} RSS {{ $value | humanize1024 }}B (> 1.5GB, 15분)'
+          runbook: '09-operations.md §6'

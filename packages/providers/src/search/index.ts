@@ -118,24 +118,20 @@ export function createPostgresSearchProvider(db: SqlQueryable): SearchProvider {
       await db.query('UPDATE search_docs SET deleted = true WHERE page_id = $1', [pageId]);
     },
     /**
-     * 05 §4.6: 제목 가중치 3(+유사도), 본문 1, DB 텍스트 0.8, 댓글 0.5. 영문 대소문자 무시(ILIKE),
-     * 한글·숫자만이면 pg_bigm 색인을 타는 LIKE likequery()
+     * 05 §4.6: 제목 가중치 3(+유사도), 본문 1, DB 텍스트 0.8, 댓글 0.5. 대소문자 무시는 lower() —
+     * 색인도 lower(col) pg_bigm(0009)이라 한글·영문 모두 `lower(col) LIKE likequery(lower(q))`로 색인을 탄다
      */
     async query(p, perm) {
-      const ci = /[a-z]/i.test(p.q);
-      const cmp = ci ? 'ILIKE' : 'LIKE';
       const values: unknown[] = [p.workspaceId, p.q, p.titleOnly];
       const v = (x: unknown) => {
         values.push(x);
         return `$${values.length}`;
       };
-      const pat = ci
-        ? `'%' || replace(replace(replace($2, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'`
-        : 'likequery($2)';
+      const like = (col: string) => `lower(s.${col}) LIKE likequery(lower($2))`;
       const where: string[] = [
         's.workspace_id = $1',
         'NOT s.deleted',
-        `(s.title ${cmp} ${pat} OR (NOT $3 AND (s.body_text ${cmp} ${pat} OR s.comment_text ${cmp} ${pat} OR s.db_text ${cmp} ${pat})))`,
+        `(${like('title')} OR (NOT $3 AND (${like('body_text')} OR ${like('comment_text')} OR ${like('db_text')})))`,
         // 권한 (visibleClause와 같은 규칙)
         `NOT (s.teamspace_id IS NOT NULL AND s.teamspace_id = ANY(${v(uuidArr(perm.deletedTeamspaces))}::uuid[]))`,
         `(s.inherit_path && ${v(uuidArr(perm.grantPages))}::uuid[]
@@ -152,10 +148,10 @@ export function createPostgresSearchProvider(db: SqlQueryable): SearchProvider {
       if (p.kinds?.length === 1)
         where.push(p.kinds[0] === 'row' ? `s.kind = 'row'` : `s.kind <> 'row'`);
       if (p.verifiedOnly) where.push('s.verified');
-      const score = `(CASE WHEN s.title ${cmp} ${pat} THEN 3 + bigm_similarity(s.title, $2) ELSE 0 END)
-        + (CASE WHEN NOT $3 AND s.body_text ${cmp} ${pat} THEN 1 ELSE 0 END)
-        + (CASE WHEN NOT $3 AND s.db_text ${cmp} ${pat} THEN 0.8 ELSE 0 END)
-        + (CASE WHEN NOT $3 AND s.comment_text ${cmp} ${pat} THEN 0.5 ELSE 0 END)`;
+      const score = `(CASE WHEN ${like('title')} THEN 3 + bigm_similarity(lower(s.title), lower($2)) ELSE 0 END)
+        + (CASE WHEN NOT $3 AND ${like('body_text')} THEN 1 ELSE 0 END)
+        + (CASE WHEN NOT $3 AND ${like('db_text')} THEN 0.8 ELSE 0 END)
+        + (CASE WHEN NOT $3 AND ${like('comment_text')} THEN 0.5 ELSE 0 END)`;
       const sqlText = `
         WITH m AS (SELECT s.page_id, s.title, s.updated_at, ${score} AS score FROM search_docs s WHERE ${where.join(' AND ')} LIMIT ${TOTAL_CAP})
         SELECT page_id, title, updated_at, score, count(*) OVER () AS total FROM m

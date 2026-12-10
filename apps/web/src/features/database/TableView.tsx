@@ -10,10 +10,11 @@ import type {
 } from '@libro/shared';
 import { Button, Checkbox, cn, Dialog, Menu, Popover, Select, type MenuEntry } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { ChevronRight, Maximize2, MoreHorizontal, Plus } from 'lucide-react';
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -43,7 +44,7 @@ import {
 import { PropertyMenuBody } from './PropertyMenu';
 import { QuickAddProperty } from './QuickAddProperty';
 import { NewRowButton } from './RowTemplates';
-import { useCellFocus } from './store';
+import { useCellFocus, type CellFocus } from './store';
 import { useCellPresence, useDbActions } from './useDbActions';
 import { visibleProps } from './ViewToolbar';
 import { collabColorIndex } from '@libro/ui';
@@ -89,23 +90,38 @@ export interface TableViewProps {
 
 const groupKeyStr = (k: string | null) => k ?? '__none__';
 
+/** 그룹(보드 열) 이름 글자 — 버튼 이름에 대상을 넣는다 */
+export function groupName(
+  prop: DbPropertyDto | undefined,
+  key: string | null,
+  users: Record<string, UserRef>,
+): string {
+  if (key === null || !prop) return t('db.noValue');
+  if (prop.type === 'select' || prop.type === 'status' || prop.type === 'multi_select')
+    return optionById(prop, key)?.name ?? key;
+  if (prop.type === 'checkbox') return key === 'true' ? t('db.checked') : t('db.unchecked');
+  return users[key]?.name ?? t('db.unknownUser');
+}
+
 export function groupLabel(
   prop: DbPropertyDto | undefined,
   key: string | null,
   users: Record<string, UserRef>,
 ) {
   if (key === null || !prop)
-    return <span className="text-sm text-tertiary">{t('db.noValue')}</span>;
+    return <span className="text-ui-body text-tertiary">{t('db.noValue')}</span>;
   if (prop.type === 'select' || prop.type === 'status' || prop.type === 'multi_select') {
     const o = optionById(prop, key);
     return o ? (
       <Tag name={o.name} color={o.color} dot={prop.type === 'status'} />
     ) : (
-      <span className="text-sm">{key}</span>
+      <span className="text-ui-body">{key}</span>
     );
   }
   if (prop.type === 'checkbox')
-    return <span className="text-sm">{key === 'true' ? t('db.checked') : t('db.unchecked')}</span>;
+    return (
+      <span className="text-ui-body">{key === 'true' ? t('db.checked') : t('db.unchecked')}</span>
+    );
   return <PersonChip id={key} user={users[key]} />;
 }
 
@@ -134,6 +150,7 @@ export function TableView(props: TableViewProps) {
   const groupProp = cfg.groupBy ? db.properties.find((p) => p.id === cfg.groupBy) : undefined;
   const collapsed = useMemo(() => new Set(cfg.collapsedGroups ?? []), [cfg.collapsedGroups]);
   const [widths, setWidths] = useState<Record<string, number>>({});
+  const propWidths = cfg.propWidths;
   const width = (p: DbPropertyDto) => widths[p.id] ?? colWidth(p, cfg);
 
   // 화면에 그릴 줄 (그룹 머리 + 행 + 더 불러오기)
@@ -165,8 +182,24 @@ export function TableView(props: TableViewProps) {
   );
   const rowIds = useMemo(() => rowItems.map((i) => i.row.id), [rowItems]);
 
+  // ── 포커스·편집 ──
+  const [active, setActive] = useState<{ rowId: string; col: number } | null>(null);
+  // H3 활성 행은 화면 밖으로 스크롤돼도 그려 둔다 (포커스가 body로 빠지지 않게)
+  const activeIdx = useMemo(
+    () => (active ? items.findIndex((it) => it.kind === 'row' && it.row.id === active.rowId) : -1),
+    [items, active],
+  );
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const r = defaultRangeExtractor(range);
+      if (activeIdx >= 0 && !r.includes(activeIdx)) return [...r, activeIdx].sort((a, b) => a - b);
+      return r;
+    },
+    [activeIdx],
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const virt = useVirtualizer({
+    rangeExtractor,
     count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: (i) => (items[i]?.kind === 'group' ? GROUP_H : ROW_H),
@@ -191,6 +224,27 @@ export function TableView(props: TableViewProps) {
 
   // ── 선택 ──
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** M7 Shift+F10·메뉴 키로 연 행 메뉴 */
+  const [menuRow, setMenuRow] = useState<string | null>(null);
+  /** H7 머리 줄은 탭 정지 하나 (방향키로 열 사이 이동) */
+  const [headCol, setHeadCol] = useState(0);
+  const [calcCol, setCalcCol] = useState(0);
+  const onHeadKey = (e: KeyboardEvent<HTMLElement>, c: number) => {
+    if (composing(e)) return;
+    const p = cols[c];
+    // Ctrl·Alt + ←→: 열 폭 ±16px
+    if (p && (e.ctrlKey || e.altKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      resizeKey(p, e);
+      return;
+    }
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    const max = cols.length - (db.canEdit ? 0 : 1);
+    const n = e.key === 'Home' ? 0 : e.key === 'End' ? max : d ? c + d : -1;
+    if (n < 0 || n > max) return;
+    e.preventDefault();
+    setHeadCol(n);
+    scrollRef.current?.querySelector<HTMLElement>(`[data-head="${n}"]`)?.focus();
+  };
   useEffect(() => {
     // 사라진 행은 선택에서 뺀다
     setSelected((s) => {
@@ -207,8 +261,6 @@ export function TableView(props: TableViewProps) {
       return n;
     });
 
-  // ── 포커스·편집 ──
-  const [active, setActive] = useState<{ rowId: string; col: number } | null>(null);
   const [editing, setEditing] = useState<{
     rowId: string;
     pid: string;
@@ -218,7 +270,7 @@ export function TableView(props: TableViewProps) {
   useCellPresence(db.id, editing ? { rowId: editing.rowId, propertyId: editing.pid } : null);
   const others = useCellFocus((s) => s.byDb[db.id]);
   const otherAt = useMemo(() => {
-    const m = new Map<string, { name: string; userId: string }>();
+    const m = new Map<string, CellFocus>();
     for (const f of Object.values(others ?? {}))
       if (f.userId !== me?.id) m.set(`${f.rowId}:${f.propertyId}`, f);
     return m;
@@ -311,9 +363,29 @@ export function TableView(props: TableViewProps) {
       }
       case 'Enter':
         e.preventDefault();
-        if (e.shiftKey || e.altKey) onOpenRow(row.id);
+        if ((e.ctrlKey || e.metaKey) && p?.type === 'url' && typeof row.values[p.id] === 'string')
+          window.open(String(row.values[p.id]), '_blank', 'noopener,noreferrer');
+        else if (e.shiftKey || e.altKey) onOpenRow(row.id);
         else startEdit(row, c);
         return;
+      case 'ContextMenu':
+        e.preventDefault();
+        setMenuRow(row.id);
+        return;
+      case 'F10':
+        if (e.shiftKey) {
+          e.preventDefault();
+          setMenuRow(row.id);
+        }
+        return;
+      case 'a':
+      case 'A':
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          setSelected(new Set(rowIds));
+          return;
+        }
+        break;
       case 'F2':
         e.preventDefault();
         startEdit(row, c);
@@ -340,6 +412,8 @@ export function TableView(props: TableViewProps) {
           setSelected(new Set());
         }
         return;
+    }
+    switch (e.key) {
       default:
         // 글자를 치면 그 글자로 편집 시작 (텍스트·숫자·URL·선택)
         if (
@@ -428,6 +502,71 @@ export function TableView(props: TableViewProps) {
     [db.id, qc],
   );
 
+  const colW = useMemo(
+    () => cols.map((p) => widths[p.id] ?? colWidth(p, { propWidths: propWidths ?? {} })),
+    [cols, widths, propWidths],
+  );
+  const rowIndexOf = useMemo(() => new Map(rowIds.map((id, i) => [id, i])), [rowIds]);
+  const otherByRow = useMemo(() => {
+    const m = new Map<string, Map<string, { name: string; userId: string }>>();
+    for (const f of otherAt.values()) {
+      const r = m.get(f.rowId) ?? new Map();
+      r.set(f.propertyId, f);
+      m.set(f.rowId, r);
+    }
+    return m;
+  }, [otherAt]);
+  // 줄 컴포넌트가 쓰는 동작: 객체는 한 번만 만들고 최신 함수는 ref로 (memo가 깨지지 않게)
+  const latest = useRef<RowApi | null>(null);
+  latest.current = {
+    toggleRow,
+    setActive: (rowId, col) => setActive({ rowId, col }),
+    startEdit: (row, col) => startEdit(row, col),
+    commit,
+    cancelEdit: (rowId, col) => {
+      setEditing(null);
+      focusAfter.current = true;
+      setActive({ rowId, col });
+    },
+    openRow: onOpenRow,
+    insert: (row, where) =>
+      void actions
+        .addRow({
+          viewId: view.id,
+          ...(where === 'above' ? { beforeRowId: row.id } : { afterRowId: row.id }),
+        })
+        .then((r) => {
+          if (r)
+            setTimeout(() => moveTo(rowIds.indexOf(row.id) + (where === 'above' ? 0 : 1), 0), 50);
+        }),
+    deleteRow: (id) => void actions.deleteRows([id]),
+    setMenuRow: (id) => {
+      const prev = menuRow;
+      setMenuRow(id);
+      // 메뉴를 닫으면 그 행의 셀로 돌아간다 (Radix가 트리거로 돌린 뒤에)
+      if (!id && prev)
+        setTimeout(() => {
+          const col = active?.rowId === prev ? active.col : 0;
+          cellEl(prev, col)?.focus({ preventScroll: true });
+        }, 0);
+    },
+    createOption,
+  };
+  const api = useMemo<RowApi>(
+    () => ({
+      toggleRow: (id) => latest.current!.toggleRow(id),
+      setActive: (r, c) => latest.current!.setActive(r, c),
+      startEdit: (r, c) => latest.current!.startEdit(r, c),
+      commit: (r, p, v, m) => latest.current!.commit(r, p, v, m),
+      cancelEdit: (r, c) => latest.current!.cancelEdit(r, c),
+      openRow: (id) => latest.current!.openRow(id),
+      insert: (r, w) => latest.current!.insert(r, w),
+      deleteRow: (id) => latest.current!.deleteRow(id),
+      setMenuRow: (id) => latest.current!.setMenuRow(id),
+      createOption: (p, o) => latest.current!.createOption(p, o),
+    }),
+    [],
+  );
   const innerW = SEL_W + cols.reduce((s, p) => s + width(p), 0) + ADD_W;
   const firstW = cols[0] ? width(cols[0]) : 0;
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selected.has(id));
@@ -438,9 +577,13 @@ export function TableView(props: TableViewProps) {
     onConfig({ collapsedGroups: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] });
   };
 
-  const stickyCell = 'sticky z-[2] bg-canvas';
+  const stickyCell = 'sticky z-2 bg-canvas';
   return (
-    <div className="flex flex-col">
+    <div className="relative flex flex-col">
+      {/* 선택 수 안내는 늘 있는 live 영역 (나타날 때 처음부터 읽히게) */}
+      <p aria-live="polite" className="sr-only">
+        {selected.size ? t('db.selectedCount', { count: selected.size }) : ''}
+      </p>
       {selected.size > 0 && (
         <BulkBar
           db={db}
@@ -457,18 +600,18 @@ export function TableView(props: TableViewProps) {
         ref={scrollRef}
         className={cn(
           'relative overflow-auto border-t border-line',
-          inline ? 'max-h-[480px]' : 'max-h-[calc(100dvh-240px)] min-h-[200px]',
+          inline ? 'max-h-120' : 'max-h-[calc(100dvh-240px)] min-h-50',
         )}
       >
         <div
           role="grid"
           aria-label={t('db.tableLabel', { name: view.name })}
-          aria-rowcount={total + 1}
+          aria-rowcount={groupProp ? -1 : total + 1}
           aria-colcount={cols.length}
           aria-multiselectable
           onKeyDown={onGridKey}
           style={{ width: innerW }}
-          className="relative text-sm"
+          className="relative text-doc-table"
         >
           {/* 머리 34px, 고정 */}
           <div role="rowgroup" className="sticky top-0 z-10">
@@ -486,6 +629,7 @@ export function TableView(props: TableViewProps) {
                 style={{ width: SEL_W }}
               >
                 <Checkbox
+                  tabIndex={-1}
                   checked={allSelected}
                   onCheckedChange={(v) => setSelected(v ? new Set(rowIds) : new Set())}
                   ariaLabel={t('db.selectAll')}
@@ -506,7 +650,7 @@ export function TableView(props: TableViewProps) {
                     onDrop={(e) => onColDrop(p, e)}
                     className={cn(
                       'group/head relative flex shrink-0 items-center border-r border-line',
-                      c === 0 && freeze && cn(stickyCell, 'z-[3]'),
+                      c === 0 && freeze && cn(stickyCell, 'z-3'),
                     )}
                     style={{ width: width(p), ...(c === 0 && freeze ? { left: SEL_W } : {}) }}
                   >
@@ -528,24 +672,29 @@ export function TableView(props: TableViewProps) {
                         <button
                           type="button"
                           draggable
+                          data-head={c}
+                          tabIndex={headCol === c ? 0 : -1}
+                          aria-keyshortcuts="Control+ArrowLeft Control+ArrowRight"
+                          onFocus={() => setHeadCol(c)}
+                          onKeyDown={(e) => onHeadKey(e, c)}
                           onDragStart={(e) => {
                             if (p.type === 'title') return e.preventDefault();
                             dragCol.current = p.id;
                             e.dataTransfer.effectAllowed = 'move';
                           }}
-                          className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-ui-body-sm font-semibold text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                          className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-ui-title-sm text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
                         >
                           <Icon size={14} aria-hidden strokeWidth={1.75} className="shrink-0" />
                           <span className="truncate">{p.name}</span>
                           {p.converting && (
-                            <span className="ml-auto text-xs font-normal text-tertiary">
+                            <span className="ml-auto text-ui-caption font-normal text-tertiary">
                               {t('db.convertingShort')}
                             </span>
                           )}
                         </button>
                       }
                     />
-                    {/* 리사이즈 핸들 4px (키보드: 방향키 ±16px) */}
+                    {/* 리사이즈 핸들 4px (키보드는 머리 버튼에서 Ctrl·Alt + ←→) */}
                     <div
                       role="separator"
                       aria-orientation="vertical"
@@ -553,16 +702,22 @@ export function TableView(props: TableViewProps) {
                       aria-valuenow={width(p)}
                       aria-valuemin={MIN_COL}
                       aria-valuemax={2000}
-                      tabIndex={0}
                       onPointerDown={(e) => resizeStart(p, e)}
-                      onKeyDown={(e) => resizeKey(p, e)}
-                      className="absolute top-0 -right-0.5 z-[4] h-full w-1 cursor-col-resize hover:bg-[var(--border-focus)] focus-visible:bg-[var(--border-focus)] focus-visible:outline-none"
+                      className="absolute top-0 -right-0.5 z-4 h-full w-1 cursor-col-resize hover:bg-focus"
                     />
                   </div>
                 );
               })}
               <div className="flex items-center justify-center" style={{ width: ADD_W }}>
-                {db.canEdit && <AddPropertyButton db={db} />}
+                {db.canEdit && (
+                  <AddPropertyButton
+                    db={db}
+                    headIndex={cols.length}
+                    tabIndex={headCol === cols.length ? 0 : -1}
+                    onKeyDown={(e) => onHeadKey(e, cols.length)}
+                    onFocus={() => setHeadCol(cols.length)}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -576,7 +731,8 @@ export function TableView(props: TableViewProps) {
                   <div
                     key="loader"
                     role="row"
-                    className="absolute left-0 flex items-center px-3 text-xs text-tertiary"
+                    aria-rowindex={vi.index + 2}
+                    className="absolute left-0 flex items-center px-3 text-ui-caption text-tertiary"
                     style={{ top, height: ROW_H, width: innerW }}
                   >
                     <div role="gridcell">{t('app.loading')}</div>
@@ -587,6 +743,7 @@ export function TableView(props: TableViewProps) {
                   <div
                     key={vi.key}
                     role="row"
+                    aria-rowindex={vi.index + 2}
                     className="absolute left-0 flex items-center border-b border-line bg-canvas"
                     style={{ top, height: GROUP_H, width: innerW }}
                   >
@@ -598,9 +755,14 @@ export function TableView(props: TableViewProps) {
                       <button
                         type="button"
                         aria-expanded={!it.collapsed}
-                        aria-label={it.collapsed ? t('db.groupExpand') : t('db.groupCollapse')}
+                        aria-label={t(
+                          it.collapsed ? 'db.groupExpandNamed' : 'db.groupCollapseNamed',
+                          {
+                            name: groupName(groupProp, it.key, users),
+                          },
+                        )}
                         onClick={() => toggleGroup(it.key)}
-                        className="inline-flex size-6 items-center justify-center rounded-sm text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+                        className="inline-flex size-6 items-center justify-center rounded-sm text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
                       >
                         <ChevronRight
                           size={14}
@@ -610,249 +772,317 @@ export function TableView(props: TableViewProps) {
                       </button>
                       {groupLabel(groupProp, it.key, users)}
                       {it.count !== null && (
-                        <span className="text-xs text-tertiary">{it.count}</span>
+                        <span className="text-ui-caption text-tertiary">{it.count}</span>
                       )}
                     </div>
                   </div>
                 );
               const row = it.row;
-              const rowIndex = rowItems.indexOf(it);
-              const isSel = selected.has(row.id);
+              const rowIndex = rowIndexOf.get(row.id) ?? 0;
               return (
-                <div
+                <TableRow
                   key={row.id}
-                  role="row"
-                  aria-rowindex={rowIndex + 2}
-                  aria-selected={isSel}
-                  className={cn(
-                    'group/row absolute left-0 flex border-b border-line',
-                    isSel ? 'bg-selection' : 'hover:bg-muted',
-                  )}
-                  style={{ top, height: ROW_H, width: innerW }}
-                >
-                  <div
-                    className={cn(
-                      'flex items-center justify-center',
-                      freeze && 'sticky left-0 z-[2]',
-                      freeze && (isSel ? 'bg-selection' : 'bg-canvas group-hover/row:bg-muted'),
-                    )}
-                    style={{ width: SEL_W }}
-                  >
-                    <span
-                      className={cn(
-                        isSel
-                          ? ''
-                          : 'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100',
-                      )}
-                    >
-                      <Checkbox
-                        checked={isSel}
-                        onCheckedChange={() => toggleRow(row.id)}
-                        ariaLabel={t('db.selectRow', { title: row.title || t('page.untitled') })}
-                      />
-                    </span>
-                  </div>
-                  {cols.map((p, c) => {
-                    const v = cellValue(row, p);
-                    const isActive = active?.rowId === row.id && active.col === c;
-                    const isEditing = editing?.rowId === row.id && editing.pid === p.id;
-                    const other = otherAt.get(`${row.id}:${p.id}`);
-                    const ci = other ? collabColorIndex(other.userId) - 1 : 0;
-                    const title = row.title || t('page.untitled');
-                    return (
-                      <div
-                        key={p.id}
-                        role="gridcell"
-                        aria-colindex={c + 1}
-                        aria-readonly={!canEditProp(p, db.canEdit) || undefined}
-                        aria-label={`${p.name}: ${row.title || t('page.untitled')}`}
-                        data-cell={`${row.id}:${c}`}
-                        tabIndex={isActive || (!active && rowIndex === 0 && c === 0) ? 0 : -1}
-                        onClick={() => {
-                          setActive({ rowId: row.id, col: c });
-                        }}
-                        onDoubleClick={() => startEdit(row, c)}
-                        onFocus={() => !isActive && setActive({ rowId: row.id, col: c })}
-                        className={cn(
-                          'relative flex shrink-0 items-center border-r border-line px-2 outline-none',
-                          p.type === 'number' && 'justify-end',
-                          isActive && !isEditing && 'outline-2 -outline-offset-2 outline-focus',
-                          other &&
-                            !isEditing &&
-                            cn('outline-2 -outline-offset-2', COLLAB_OUTLINE[ci]),
-                          c === 0 &&
-                            freeze &&
-                            cn(
-                              'sticky z-[1]',
-                              isSel ? 'bg-selection' : 'bg-canvas group-hover/row:bg-muted',
-                            ),
-                        )}
-                        style={{ width: width(p), ...(c === 0 && freeze ? { left: SEL_W } : {}) }}
-                      >
-                        <span
-                          className={cn(
-                            'min-w-0 flex-1',
-                            p.type === 'number' && 'text-right',
-                            p.type === 'title' && 'font-medium',
-                          )}
-                        >
-                          {p.type === 'checkbox' ? (
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              disabled={!canEditProp(p, db.canEdit)}
-                              aria-label={`${p.name}: ${title}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                startEdit(row, c);
-                              }}
-                              className="flex items-center"
-                            >
-                              <CellView prop={p} value={v} users={users} />
-                            </button>
-                          ) : (
-                            <CellView prop={p} value={v} users={users} />
-                          )}
-                        </span>
-                        {p.type === 'title' && (
-                          <span
-                            className="ml-1 hidden shrink-0 items-center gap-0.5 group-hover/row:flex group-focus-within/row:flex"
-                            onKeyDown={(e) => e.stopPropagation()}
-                            onDoubleClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenRow(row.id);
-                              }}
-                              className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-canvas px-1.5 text-xs text-secondary hover:bg-muted"
-                            >
-                              <Maximize2 size={12} aria-hidden />
-                              {t('db.open')}
-                            </button>
-                            <RowMenu
-                              row={row}
-                              db={db}
-                              onOpen={() => onOpenRow(row.id)}
-                              onInsert={async (where) => {
-                                const r = await actions.addRow({
-                                  viewId: view.id,
-                                  ...(where === 'above'
-                                    ? { beforeRowId: row.id }
-                                    : { afterRowId: row.id }),
-                                });
-                                if (r)
-                                  setTimeout(() => {
-                                    const i = rowIds.indexOf(row.id) + (where === 'above' ? 0 : 1);
-                                    moveTo(i, 0);
-                                  }, 50);
-                              }}
-                              onDelete={() => void actions.deleteRows([row.id])}
-                            />
-                          </span>
-                        )}
-                        {other && !isEditing && (
-                          <span
-                            aria-hidden
-                            className={cn(
-                              'absolute -top-2 right-1 z-[5] rounded-xs rounded-br-none px-1.5 py-px text-ui-caption font-semibold text-on-brand',
-                              COLLAB_BG[ci],
-                            )}
-                          >
-                            {other.name}
-                          </span>
-                        )}
-                        {other && (
-                          <span className="sr-only">
-                            {t('db.cellEditingBy', { name: other.name })}
-                          </span>
-                        )}
-                        {isEditing && (
-                          <div className="absolute top-0 left-0 z-30 min-w-full">
-                            <CellEditor
-                              prop={p}
-                              value={v}
-                              users={users}
-                              label={t('db.cellEditLabel', { prop: p.name, title })}
-                              {...(editing.initialText !== undefined
-                                ? { initialText: editing.initialText }
-                                : {})}
-                              onCommit={(val, move) => commit(row, p, val, move)}
-                              onCancel={() => {
-                                setEditing(null);
-                                focusAfter.current = true;
-                                setActive({ rowId: row.id, col: c });
-                              }}
-                              {...(db.canEdit ? { onCreateOption: (o) => createOption(p, o) } : {})}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                  row={row}
+                  rowIndex={rowIndex}
+                  ariaRowIndex={groupProp ? vi.index + 2 : rowIndex + 2}
+                  menuOpen={menuRow === row.id}
+                  top={top}
+                  innerW={innerW}
+                  cols={cols}
+                  colW={colW}
+                  freeze={freeze}
+                  isSel={selected.has(row.id)}
+                  activeCol={active?.rowId === row.id ? active.col : null}
+                  firstTab={!active && rowIndex === 0}
+                  editing={editing?.rowId === row.id ? editing : null}
+                  others={otherByRow.get(row.id)}
+                  users={users}
+                  db={db}
+                  api={api}
+                />
               );
             })}
           </div>
-          {/* + 새 행 36px */}
-          {db.canEdit && (
-            <div className="flex border-b border-line" style={{ height: ROW_H, width: innerW }}>
-              <div className="sticky left-0 flex items-center" style={{ width: SEL_W + firstW }}>
-                <NewRowButton
-                  db={db}
-                  variant="row"
-                  onCreate={async (templateId) => {
-                    const r = await actions.addRow({
-                      viewId: view.id,
-                      ...(templateId !== undefined ? { templateId } : {}),
-                    });
-                    if (r) setTimeout(() => moveTo(rowItems.length, 0), 100);
-                  }}
-                />
-              </div>
+        </div>
+        {/* + 새 행 36px (표 밖 — grid 안에는 행만) */}
+        {db.canEdit && (
+          <div className="flex border-b border-line" style={{ height: ROW_H, width: innerW }}>
+            <div className="sticky left-0 flex items-center" style={{ width: SEL_W + firstW }}>
+              <NewRowButton
+                db={db}
+                variant="row"
+                onCreate={async (templateId) => {
+                  const r = await actions.addRow({
+                    viewId: view.id,
+                    ...(templateId !== undefined ? { templateId } : {}),
+                  });
+                  if (r) setTimeout(() => moveTo(rowItems.length, 0), 100);
+                }}
+              />
             </div>
-          )}
-          {/* 계산 행 */}
-          <div
-            role="presentation"
-            className="group/calc sticky bottom-0 z-10 flex border-t border-line bg-canvas text-ui-caption text-tertiary"
-            style={{ height: ROW_H, width: innerW }}
-          >
-            <div style={{ width: SEL_W }} className={cn(freeze && 'sticky left-0 bg-canvas')} />
-            {cols.map((p, c) => (
-              <div
-                key={p.id}
-                className={cn(
-                  'flex shrink-0 items-center justify-end px-2',
-                  c === 0 && freeze && 'sticky z-[1] bg-canvas',
-                )}
-                style={{ width: width(p), ...(c === 0 && freeze ? { left: SEL_W } : {}) }}
-              >
-                <CalcCell
-                  prop={p}
-                  kind={cfg.calcs?.[p.id]}
-                  value={calcs[p.id]}
-                  total={total}
-                  onChange={(k) => {
-                    const next = { ...(cfg.calcs ?? {}) };
-                    if (k) next[p.id] = k;
-                    else delete next[p.id];
-                    onConfig({ calcs: next });
-                  }}
-                />
-              </div>
-            ))}
           </div>
+        )}
+        {/* 계산 행: 탭 정지 하나, ←→로 열 사이 */}
+        <div
+          role="group"
+          aria-label={t('db.calcRow')}
+          className="group/calc sticky bottom-0 z-10 flex border-t border-line bg-canvas text-ui-caption text-tertiary"
+          style={{ height: ROW_H, width: innerW }}
+        >
+          <div style={{ width: SEL_W }} className={cn(freeze && 'sticky left-0 bg-canvas')} />
+          {cols.map((p, c) => (
+            <div
+              key={p.id}
+              className={cn(
+                'flex shrink-0 items-center justify-end px-2',
+                c === 0 && freeze && 'sticky z-1 bg-canvas',
+              )}
+              style={{ width: width(p), ...(c === 0 && freeze ? { left: SEL_W } : {}) }}
+            >
+              <CalcCell
+                index={c}
+                tabIndex={c === calcCol ? 0 : -1}
+                onFocusIndex={setCalcCol}
+                prop={p}
+                kind={cfg.calcs?.[p.id]}
+                value={calcs[p.id]}
+                total={total}
+                onChange={(k) => {
+                  const next = { ...(cfg.calcs ?? {}) };
+                  if (k) next[p.id] = k;
+                  else delete next[p.id];
+                  onConfig({ calcs: next });
+                }}
+              />
+            </div>
+          ))}
         </div>
         {!rows.length && !hasMore && (
-          <p className="px-3 py-4 text-sm text-tertiary">{t('db.noRows')}</p>
+          <p className="px-3 py-4 text-ui-body text-tertiary">{t('db.noRows')}</p>
         )}
       </div>
     </div>
   );
 }
+
+interface RowApi {
+  toggleRow: (id: string) => void;
+  setActive: (rowId: string, col: number) => void;
+  startEdit: (row: RowDto, col: number) => void;
+  commit: (row: RowDto, p: DbPropertyDto, value: CellValue, move: Move) => void;
+  cancelEdit: (rowId: string, col: number) => void;
+  openRow: (rowId: string) => void;
+  insert: (row: RowDto, where: 'above' | 'below') => void;
+  deleteRow: (rowId: string) => void;
+  setMenuRow: (rowId: string | null) => void;
+  createOption: (
+    p: DbPropertyDto,
+    opt: { id: string; name: string; color: TagColor },
+  ) => Promise<void>;
+}
+
+/** 표 한 줄. 스크롤할 때 이미 그린 줄은 다시 그리지 않는다 (DB-03 5,000행 끊김 없음) */
+const TableRow = memo(function TableRow({
+  row,
+  rowIndex,
+  ariaRowIndex,
+  menuOpen,
+  top,
+  innerW,
+  cols,
+  colW,
+  freeze,
+  isSel,
+  activeCol,
+  firstTab,
+  editing,
+  others,
+  users,
+  db,
+  api,
+}: {
+  row: RowDto;
+  rowIndex: number;
+  ariaRowIndex: number;
+  menuOpen: boolean;
+  top: number;
+  innerW: number;
+  cols: DbPropertyDto[];
+  colW: number[];
+  freeze: boolean;
+  isSel: boolean;
+  activeCol: number | null;
+  firstTab: boolean;
+  editing: { pid: string; initialText?: string } | null;
+  others: Map<string, { name: string; userId: string }> | undefined;
+  users: Record<string, UserRef>;
+  db: DatabaseDto;
+  api: RowApi;
+}) {
+  const title = row.title || t('page.untitled');
+  return (
+    <div
+      role="row"
+      aria-rowindex={ariaRowIndex}
+      aria-selected={isSel}
+      data-row-title={row.title}
+      className={cn(
+        'group/row absolute left-0 flex border-b border-line',
+        isSel ? 'bg-selection' : 'hover:bg-muted',
+      )}
+      style={{ top, height: ROW_H, width: innerW }}
+    >
+      <div
+        className={cn(
+          'flex items-center justify-center',
+          freeze && 'sticky left-0 z-2',
+          freeze && (isSel ? 'bg-selection' : 'bg-canvas group-hover/row:bg-muted'),
+        )}
+        style={{ width: SEL_W }}
+      >
+        <span
+          className={cn(
+            isSel ? '' : 'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100',
+          )}
+        >
+          <Checkbox
+            tabIndex={-1}
+            checked={isSel}
+            onCheckedChange={() => api.toggleRow(row.id)}
+            ariaLabel={t('db.selectRow', { title })}
+          />
+        </span>
+      </div>
+      {cols.map((p, c) => {
+        const v = cellValue(row, p);
+        const isActive = activeCol === c;
+        const isEditing = editing?.pid === p.id;
+        const other = others?.get(p.id);
+        const ci = other ? collabColorIndex(other.userId) - 1 : 0;
+        return (
+          <div
+            key={p.id}
+            // H4 이름은 내용(값)에서, 열은 머리글(aria-colindex), 행은 제목 셀(rowheader)로 읽는다
+            role={p.type === 'title' ? 'rowheader' : 'gridcell'}
+            aria-colindex={c + 1}
+            aria-readonly={!canEditProp(p, db.canEdit) || undefined}
+            data-cell={`${row.id}:${c}`}
+            data-prop={p.name}
+            tabIndex={isActive || (firstTab && c === 0) ? 0 : -1}
+            onClick={() => api.setActive(row.id, c)}
+            onDoubleClick={() => api.startEdit(row, c)}
+            onFocus={() => !isActive && api.setActive(row.id, c)}
+            className={cn(
+              'relative flex shrink-0 items-center border-r border-line px-2 outline-none',
+              p.type === 'number' && 'justify-end',
+              isActive &&
+                !isEditing &&
+                cn(
+                  'outline-2 -outline-offset-2 outline-solid',
+                  isSel ? 'outline-focus-selected' : 'outline-focus',
+                ),
+              other &&
+                !isEditing &&
+                cn('outline-2 -outline-offset-2 outline-solid', COLLAB_OUTLINE[ci]),
+              c === 0 &&
+                freeze &&
+                cn('sticky z-1', isSel ? 'bg-selection' : 'bg-canvas group-hover/row:bg-muted'),
+            )}
+            style={{ width: colW[c], ...(c === 0 && freeze ? { left: SEL_W } : {}) }}
+          >
+            <span
+              className={cn(
+                'min-w-0 flex-1 overflow-hidden',
+                p.type === 'number' && 'text-right',
+                p.type === 'title' && 'font-medium',
+              )}
+            >
+              {p.type === 'checkbox' ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  disabled={!canEditProp(p, db.canEdit)}
+                  aria-label={`${p.name}: ${title}`}
+                  aria-pressed={v === true}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    api.startEdit(row, c);
+                  }}
+                  className="flex items-center"
+                >
+                  <CellView prop={p} value={v} users={users} />
+                </button>
+              ) : (
+                <CellView prop={p} value={v} users={users} inGrid />
+              )}
+            </span>
+            {p.type === 'title' && (
+              <span
+                className="ml-1 hidden shrink-0 items-center gap-0.5 group-hover/row:flex group-focus-within/row:flex"
+                onKeyDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    api.openRow(row.id);
+                  }}
+                  className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-canvas px-1.5 text-ui-caption text-secondary hover:bg-muted"
+                >
+                  <Maximize2 size={12} aria-hidden />
+                  {t('db.open')}
+                </button>
+                <RowMenu
+                  row={row}
+                  db={db}
+                  open={menuOpen}
+                  onOpenChange={(o) => api.setMenuRow(o ? row.id : null)}
+                  onOpen={() => api.openRow(row.id)}
+                  onInsert={(where) => api.insert(row, where)}
+                  onDelete={() => api.deleteRow(row.id)}
+                />
+              </span>
+            )}
+            {other && !isEditing && (
+              <span
+                aria-hidden
+                className={cn(
+                  // M1 첫 행은 고정 머리 밑에 가리지 않게 셀 아래쪽에
+                  'absolute right-1 z-5 rounded-xs px-1.5 py-px text-ui-caption font-semibold text-collab-label',
+                  rowIndex === 0 ? '-bottom-2 rounded-tr-none' : '-top-2 rounded-br-none',
+                  COLLAB_BG[ci],
+                )}
+              >
+                {other.name}
+              </span>
+            )}
+            {other && (
+              <span className="sr-only">{t('db.cellEditingBy', { name: other.name })}</span>
+            )}
+            {isEditing && (
+              <div className="absolute top-0 left-0 z-30 min-w-full">
+                <CellEditor
+                  prop={p}
+                  value={v}
+                  users={users}
+                  label={t('db.cellEditLabel', { prop: p.name, title })}
+                  {...(editing.initialText !== undefined
+                    ? { initialText: editing.initialText }
+                    : {})}
+                  onCommit={(val, move) => api.commit(row, p, val, move)}
+                  onCancel={() => api.cancelEdit(row.id, c)}
+                  {...(db.canEdit ? { onCreateOption: (o) => api.createOption(p, o) } : {})}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
 
 function HeaderMenu({
   db,
@@ -889,7 +1119,19 @@ function HeaderMenu({
   );
 }
 
-function AddPropertyButton({ db }: { db: DatabaseDto }) {
+function AddPropertyButton({
+  db,
+  headIndex,
+  tabIndex,
+  onKeyDown,
+  onFocus,
+}: {
+  db: DatabaseDto;
+  headIndex: number;
+  tabIndex: number;
+  onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
+  onFocus: () => void;
+}) {
   return (
     <Popover
       label={t('db.propertyAdd')}
@@ -898,7 +1140,11 @@ function AddPropertyButton({ db }: { db: DatabaseDto }) {
         <button
           type="button"
           aria-label={t('db.propertyAdd')}
-          className="inline-flex size-7 items-center justify-center rounded-sm text-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+          data-head={headIndex}
+          tabIndex={tabIndex}
+          onKeyDown={onKeyDown}
+          onFocus={onFocus}
+          className="inline-flex size-7 items-center justify-center rounded-sm text-secondary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           <Plus size={15} aria-hidden />
         </button>
@@ -912,12 +1158,16 @@ function AddPropertyButton({ db }: { db: DatabaseDto }) {
 function RowMenu({
   row,
   db,
+  open,
+  onOpenChange,
   onOpen,
   onInsert,
   onDelete,
 }: {
   row: RowDto;
   db: DatabaseDto;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onOpen: () => void;
   onInsert: (where: 'above' | 'below') => void;
   onDelete: () => void;
@@ -936,6 +1186,8 @@ function RowMenu({
   return (
     <Menu
       label={t('db.rowMenu', { title: row.title || t('page.untitled') })}
+      open={open}
+      onOpenChange={onOpenChange}
       trigger={
         <button
           type="button"
@@ -956,12 +1208,18 @@ const CALCS_ALL: CalcKind[] = ['count', 'empty', 'not_empty'];
 const CALCS_NUM: CalcKind[] = ['sum', 'avg', 'min', 'max'];
 
 function CalcCell({
+  index,
+  tabIndex,
+  onFocusIndex,
   prop,
   kind,
   value,
   total,
   onChange,
 }: {
+  index: number;
+  tabIndex: number;
+  onFocusIndex: (i: number) => void;
   prop: DbPropertyDto;
   kind: CalcKind | undefined;
   value: number | null | undefined;
@@ -983,7 +1241,27 @@ function CalcCell({
       trigger={
         <button
           type="button"
-          className="inline-flex h-6 max-w-full items-center gap-1 truncate rounded-sm px-1.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+          data-calc={index}
+          tabIndex={tabIndex}
+          aria-label={
+            kind
+              ? `${t('db.calcMenu', { name: prop.name })}: ${t(`db.calc.${kind}` as MessageKey)} ${fmt(shown)}`
+              : t('db.calcMenu', { name: prop.name })
+          }
+          onFocus={() => onFocusIndex(index)}
+          onKeyDown={(e) => {
+            if (composing(e)) return;
+            const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+            if (!d) return;
+            const next = e.currentTarget
+              .closest('[role="group"]')
+              ?.querySelector<HTMLElement>(`[data-calc="${index + d}"]`);
+            if (next) {
+              e.preventDefault();
+              next.focus();
+            }
+          }}
+          className="inline-flex h-6 max-w-full items-center gap-1 truncate rounded-sm px-1.5 hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           {kind ? (
             <>
@@ -998,13 +1276,15 @@ function CalcCell({
         </button>
       }
       items={[
-        { key: 'none', label: t('db.calc.none'), checked: !kind, onSelect: () => onChange(null) },
-        ...kinds.map((k) => ({
-          key: k,
-          label: t(`db.calc.${k}` as MessageKey),
-          checked: kind === k,
-          onSelect: () => onChange(k),
-        })),
+        {
+          radio: t('db.calcMenu', { name: prop.name }),
+          value: kind ?? 'none',
+          onValueChange: (v) => onChange(v === 'none' ? null : (v as CalcKind)),
+          options: [
+            { value: 'none', label: t('db.calc.none') },
+            ...kinds.map((k) => ({ value: k, label: t(`db.calc.${k}` as MessageKey) })),
+          ],
+        },
       ]}
     />
   );
@@ -1035,11 +1315,10 @@ function BulkBar({
     <div
       role="region"
       aria-label={t('db.bulkLabel')}
-      className="flex h-9 items-center gap-2 px-1 text-sm"
+      // 표를 밀어내지 않게 표 위에 떠 있다 (레이아웃 이동 없음)
+      className="fixed bottom-6 left-1/2 z-20 flex h-10 -translate-x-1/2 items-center gap-2 rounded-lg border border-line bg-canvas px-3 text-ui-body shadow-menu"
     >
-      <span aria-live="polite" className="font-semibold text-link">
-        {t('db.selectedCount', { count })}
-      </span>
+      <span className="font-semibold text-link">{t('db.selectedCount', { count })}</span>
       {db.canEdit && (
         <>
           <Popover
@@ -1048,7 +1327,7 @@ function BulkBar({
             onOpenChange={setOpen}
             trigger={<Button size="sm">{t('db.bulkEdit')}</Button>}
           >
-            <div className="flex w-[300px] flex-col gap-2 p-3">
+            <div className="flex w-75 flex-col gap-2 p-3">
               <Select
                 label={t('db.filterProperty')}
                 value={pid}
@@ -1104,7 +1383,7 @@ function BulkBar({
           </>
         }
       >
-        <p className="text-sm text-secondary">{t('db.deleteRowsBody')}</p>
+        <p className="text-ui-body text-secondary">{t('db.deleteRowsBody')}</p>
       </Dialog>
     </div>
   );

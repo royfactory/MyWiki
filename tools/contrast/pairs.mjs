@@ -62,6 +62,8 @@ export const PAIRS = [
   ...surfaces.map((bg) => ({ fg: 'border.strong', bg, kind: 'ui' })),
   { fg: 'border.focus', bg: 'bg.canvas', kind: 'ui' },
   { fg: 'border.focus', bg: 'bg.subtle', kind: 'ui' },
+  // DB-03 선택 행 위 활성 셀 링 (M4 검토 M2)
+  { fg: 'border.focus-selected', bg: 'bg.selection', kind: 'ui' },
   { fg: 'action.primary', bg: 'bg.canvas', kind: 'ui', themes: ['light'] },
   { fg: 'editor.handle', bg: 'bg.canvas', kind: 'ui' },
   { fg: 'editor.drop-indicator', bg: 'bg.canvas', kind: 'ui' },

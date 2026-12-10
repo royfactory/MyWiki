@@ -54,7 +54,13 @@ console.log(`[${CASE}] ${CLIENTS} clients on ${PAGE} (${URLS.join(', ')}), ${DUR
 const sent = new Set();
 const t0 = now();
 const until = Date.now() + DURATION_S * 1000;
-const apiWrites = { keys: new Set(), ok: 0, retries: 0, failedFinal: 0, prefix: arg.PREFIX ?? `chaos-${CASE}-${Date.now()}` };
+const apiWrites = {
+  keys: new Set(),
+  ok: 0,
+  retries: 0,
+  failedFinal: 0,
+  prefix: arg.PREFIX ?? `chaos-${CASE}-${Date.now()}`,
+};
 const writer = async () => {
   if (arg.API_WRITES !== '1') return;
   const u = users[CLIENTS];
@@ -66,7 +72,13 @@ const writer = async () => {
     let done = false;
     for (let a = 0; a < 30 && !done; a++) {
       try {
-        const r = await api(u.token, 'POST', '/pages', { teamspaceId: fx.teamspaces[0], title }, { 'idempotency-key': key });
+        const r = await api(
+          u.token,
+          'POST',
+          '/pages',
+          { teamspaceId: fx.teamspaces[0], title },
+          { 'idempotency-key': key },
+        );
         if (r.status === 201 || r.status === 200) {
           done = true;
           apiWrites.ok++;
@@ -97,11 +109,13 @@ await Promise.all([
 const stopAt = now();
 let converged = false;
 for (const deadline = Date.now() + 90_000; Date.now() < deadline; await sleep(250)) {
-  if (clients.every((cl) => {
+  if (
+    clients.every((cl) => {
       if (!cl.provider.isSynced) return false;
       const m = markers(cl.doc);
       return [...sent].every((k) => m.has(k));
-    })) {
+    })
+  ) {
     converged = true;
     break;
   }

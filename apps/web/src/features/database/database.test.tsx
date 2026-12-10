@@ -2,12 +2,16 @@ import type { DatabaseDto, QueryDatabaseResponse, RowDto } from '@libro/shared';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { isKnownDatabase, prefetchDatabase, rememberDatabase } from '../../api/databases';
 import { qk } from '../../api/keys';
+import { ignoreEscape } from '../../lib/useModalFocus';
 import { applyJobEvent, useJobs } from '../../lib/jobs';
 import { applyEvent } from '../../realtime/handlers';
 import { useSession } from '../../stores/session';
 import { BOOTSTRAP, json, ME, mockFetch, renderRoutes } from '../../test-utils';
 import { DatabaseView, withSearch } from './DatabaseView';
+import { RowProperties } from './RowProperties';
 import { formatDate, formatNumber, valueText } from './format';
 import {
   applyCellFocus,
@@ -94,6 +98,16 @@ const page = (
   users: {},
   ...over,
 });
+
+/** 행 제목·속성 이름으로 셀 (H4: 셀 이름은 값이라 data 속성으로 찾는다) */
+const cellOf = (title: string, prop: string) =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLElement>(
+      `[role="row"][data-row-title="${title}"] [data-prop="${prop}"]`,
+    );
+    if (!el) throw new Error(`cell ${title}/${prop}`);
+    return el;
+  });
 
 let rows: RowDto[];
 let dto: DatabaseDto;
@@ -225,12 +239,10 @@ describe('DB-03 표 보기', () => {
 
   it('DB-03 방향키로 셀 이동, Enter 편집(라벨) → Enter 확정 = 낙관적 반영 + PATCH values', async () => {
     setup();
-    const cell = await screen.findByRole('gridcell', { name: '이름: 회의록' });
+    const cell = await cellOf('회의록', '이름');
     cell.focus();
     await userEvent.keyboard('{ArrowRight}');
-    const statusCell = within(screen.getByRole('grid')).getAllByRole('gridcell', {
-      name: '상태: 회의록',
-    })[0]!;
+    const statusCell = await cellOf('회의록', '상태');
     await waitFor(() => expect(statusCell).toHaveFocus());
     await userEvent.keyboard('{ArrowLeft}{Enter}');
     const input = await screen.findByRole('textbox', { name: '이름 편집: 회의록' });
@@ -245,7 +257,7 @@ describe('DB-03 표 보기', () => {
   it('DB-07 쓰기 실패하면 되돌리고 토스트', async () => {
     failPatch = true;
     setup();
-    const cell = await screen.findByRole('gridcell', { name: '금액: 회의록' });
+    const cell = await cellOf('회의록', '금액');
     await userEvent.dblClick(cell);
     const input = await screen.findByRole('textbox', { name: '금액 편집: 회의록' });
     await userEvent.clear(input);
@@ -256,7 +268,7 @@ describe('DB-03 표 보기', () => {
 
   it('DB-03 Esc는 편집 취소(값 유지·요청 없음), 한글 조합 중 Enter는 확정하지 않는다', async () => {
     setup();
-    const cell = await screen.findByRole('gridcell', { name: '이름: 보고서' });
+    const cell = await cellOf('보고서', '이름');
     cell.focus();
     await userEvent.keyboard('{Enter}');
     const input = await screen.findByRole('textbox', { name: '이름 편집: 보고서' });
@@ -274,9 +286,40 @@ describe('DB-03 표 보기', () => {
     setup();
     await userEvent.click(await screen.findByRole('checkbox', { name: '행 선택: 회의록' }));
     await userEvent.click(screen.getByRole('checkbox', { name: '행 선택: 보고서' }));
-    expect(screen.getByText('2개 선택됨')).toBeInTheDocument();
+    expect(screen.getAllByText('2개 선택됨').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: '삭제' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '속성 일괄 변경' })).toBeInTheDocument();
+  });
+});
+
+describe('DB-03 키보드 (M4 검토 H7·M7)', () => {
+  it('H7 탭 정지: 머리 줄 하나 + 셀 하나 (체크박스·리사이즈·링크는 -1), ←→로 머리 이동', async () => {
+    setup();
+    await cellOf('회의록', '이름');
+    const grid = screen.getByRole('grid');
+    const stops = [...grid.querySelectorAll<HTMLElement>('button, [tabindex], a, input')].filter(
+      (el) => el.tabIndex >= 0 && !el.closest('[hidden]'),
+    );
+    expect(stops).toHaveLength(2);
+    const head = screen.getByRole('button', { name: '이름' });
+    head.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: '상태' })).toHaveFocus();
+  });
+  it('H7·M7 셀에서 Ctrl+A 전체 선택, Shift+F10 행 메뉴', async () => {
+    setup();
+    const cell = await cellOf('보고서', '상태');
+    cell.focus();
+    await userEvent.keyboard('{Control>}a{/Control}');
+    expect(screen.getAllByText('2개 선택됨').length).toBeGreaterThan(0);
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    expect(await screen.findByRole('menu', { name: '행 메뉴: 보고서' })).toBeInTheDocument();
+  });
+  it('H4 셀 이름은 값, 제목 셀은 rowheader', async () => {
+    setup();
+    await cellOf('회의록', '이름');
+    expect(screen.getByRole('rowheader', { name: /회의록/ })).toBeInTheDocument();
+    expect((await cellOf('회의록', '상태')).getAttribute('aria-label')).toBeNull();
   });
 });
 
@@ -426,11 +469,25 @@ describe('DB-04 보드', () => {
   });
 });
 
+describe('DB-04 보드 키보드 (M4 검토 M4·M5)', () => {
+  it('M5 카드는 버튼(제목·열·순번), M4 Alt+↓로 같은 열 순서 → move-row', async () => {
+    rows = [row(R1, '회의록', { [P_STATUS]: 'todo' }), row(R2, '보고서', { [P_STATUS]: 'todo' })];
+    setup(database({ views: [database().views[1]!] }));
+    const card = await screen.findByRole('button', { name: '회의록, 시작 전 열 1/2' });
+    card.focus();
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    await waitFor(() => {
+      const c = calls.find((x) => x.url.includes('/move-row'));
+      expect(c && JSON.parse(String(c.init.body))).toMatchObject({ rowId: R1, groupKey: 'todo' });
+    });
+  });
+});
+
 describe('DB-06 · TPL-03 행 열기·템플릿', () => {
   it('DB-06 열기 → 사이드 피크(기억한 방식), 이전·다음 행 목록', async () => {
     setup();
     useDbPrefs.setState({ openMode: 'side' });
-    const cell = await screen.findByRole('gridcell', { name: '이름: 보고서' });
+    const cell = await cellOf('보고서', '이름');
     cell.focus();
     await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
     expect(usePeek.getState().peek).toMatchObject({
@@ -454,6 +511,54 @@ describe('DB-06 · TPL-03 행 열기·템플릿', () => {
   });
 });
 
+describe('DB-03 첫 화면 미리 받기', () => {
+  it('DB-03 알려진 DB면 DB·첫 보기 행을 미리 받고, 화면은 같은 캐시를 쓴다 (요청 한 번씩)', async () => {
+    rememberDatabase(DB);
+    expect(isKnownDatabase(DB)).toBe(true);
+    dto = database();
+    const c = mockFetch(async (url) => (url.endsWith('/query') ? json(page(rows)) : json(dto)));
+    const qc = new QueryClient();
+    await prefetchDatabase(qc, DB);
+    await prefetchDatabase(qc, DB);
+    expect(c.map((x) => x.url.split('/api/v1')[1])).toEqual([
+      `/databases/${DB}`,
+      `/databases/${DB}/query`,
+    ]);
+    expect(qc.getQueryData(qk.database(DB))).toMatchObject({ id: DB });
+    expect(qc.getQueryData(qk.dbRows(DB, VIEW, 'table:{}'))).toMatchObject({
+      pages: [{ total: 2 }],
+    });
+  });
+});
+
+describe('DB-06 행 페이지 속성 (행 하나 조회)', () => {
+  it('DB-06 GET /databases/:id/rows/:rowId 한 번으로 속성·사람을 그린다 (보기 조회 없음)', async () => {
+    dto = database();
+    const c = mockFetch(async (url) =>
+      url.endsWith(`/rows/${R2}`)
+        ? json({ row: row(R2, '보고서', { [P_STATUS]: 'doing', [P_NUM]: 300 }), users: {} })
+        : json(dto),
+    );
+    renderRoutes([{ path: '/', element: <RowProperties dbId={DB} rowId={R2} /> }], '/');
+    expect(await screen.findByText('진행 중')).toBeInTheDocument();
+    expect(screen.getByText(formatNumber(300, 'krw'))).toBeInTheDocument();
+    expect(c.some((x) => x.url.endsWith('/query'))).toBe(false);
+    expect(c.filter((x) => x.url.endsWith(`/databases/${DB}/rows/${R2}`))).toHaveLength(1);
+  });
+});
+
+describe('H5 Esc 규칙', () => {
+  it('H5 편집기·목록 안 Esc나 이미 처리된 Esc는 패널을 닫지 않는다', () => {
+    const pm = document.createElement('div');
+    pm.className = 'ProseMirror';
+    document.body.appendChild(pm);
+    expect(ignoreEscape({ defaultPrevented: false, target: pm })).toBe(true);
+    expect(ignoreEscape({ defaultPrevented: true, target: document.body })).toBe(true);
+    expect(ignoreEscape({ defaultPrevented: false, target: document.body })).toBe(false);
+    pm.remove();
+  });
+});
+
 describe('DB 표시 규격 · 작업', () => {
   it('06 §5.6 날짜 YYYY. M. D.(ko), 원화, 사람 이름', () => {
     expect(formatDate('2026-12-10')).toBe('2026. 12. 10.');
@@ -463,6 +568,7 @@ describe('DB 표시 규격 · 작업', () => {
   it('DB-08 job.progress·job.completed는 멱등 (끝난 작업은 되돌리지 않는다)', () => {
     const id = '0193b6a0-0000-7000-8000-00000000aaaa';
     applyJobEvent('job.progress', { jobId: id, kind: 'db.import_csv', progress: 40 });
+    expect(useJobs.getState().jobs[id]).toMatchObject({ progress: 40, done: false });
     applyJobEvent('job.completed', {
       jobId: id,
       kind: 'db.import_csv',

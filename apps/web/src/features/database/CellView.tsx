@@ -4,7 +4,6 @@ import { Check } from 'lucide-react';
 import { t } from '../../i18n';
 import {
   asIds,
-  DOT_CLASS,
   formatDateValue,
   formatNumber,
   isEmptyValue,
@@ -30,14 +29,12 @@ export function Tag({
   return (
     <span
       className={cn(
-        'inline-flex h-5 max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs px-1.5 text-xs font-medium',
+        'inline-flex h-5 max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs px-1.5 text-ui-caption font-medium',
         TAG_CLASS[color],
         className,
       )}
     >
-      {dot && (
-        <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', DOT_CLASS[color])} />
-      )}
+      {dot && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />}
       <span className="truncate">{name}</span>
     </span>
   );
@@ -76,11 +73,14 @@ export function CellView({
   value,
   users,
   wrap,
+  inGrid,
 }: {
   prop: DbPropertyDto;
   value: CellValue;
   users: Record<string, UserRef>;
   wrap?: boolean;
+  /** 표 셀 안: 링크는 탭 정지가 아니다(셀에서 Ctrl+Enter로 연다, H7) */
+  inGrid?: boolean;
 }) {
   if (prop.type === 'checkbox') return <CheckMark checked={value === true} />;
   if (isEmptyValue(value)) return null;
@@ -121,7 +121,7 @@ export function CellView({
     case 'date':
     case 'created_time':
     case 'updated_time':
-      return <span className="truncate">{formatDateValue(value)}</span>;
+      return <span className="block truncate">{formatDateValue(value)}</span>;
     case 'url':
       return typeof value === 'string' ? (
         <a
@@ -129,14 +129,18 @@ export function CellView({
           target="_blank"
           rel="noopener noreferrer nofollow"
           onClick={(e) => e.stopPropagation()}
-          className="truncate text-link underline underline-offset-2"
+          {...(inGrid ? { tabIndex: -1 } : {})}
+          className={cn(
+            'text-link underline underline-offset-2',
+            wrap ? 'break-all' : 'block truncate',
+          )}
         >
           {value}
         </a>
       ) : null;
     default:
       return (
-        <span className={cn(wrap ? 'break-words whitespace-pre-wrap' : 'truncate')}>
+        <span className={cn(wrap ? 'break-words whitespace-pre-wrap' : 'block truncate')}>
           {String(value)}
         </span>
       );

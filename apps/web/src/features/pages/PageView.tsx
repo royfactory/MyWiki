@@ -41,6 +41,8 @@ import { usePageEditorServices } from './editorServices';
 import { PageCover, PageHeaderButtons, PageIconView, PageMeta } from './PageHeader';
 import { PageTopBar } from './PageTopBar';
 import { saveStatus, useCollab } from './useCollab';
+import { isKnownDatabase, prefetchDatabase } from '../../api/databases';
+import { findTreeItem } from '../../api/tree-cache';
 import { DatabaseView } from '../database/DatabaseView';
 import { RowProperties } from '../database/RowProperties';
 import { RowPeekHost } from '../database/RowPeek';
@@ -48,6 +50,13 @@ import { RowPeekHost } from '../database/RowPeek';
 /** /p/:pageId (PAGE-02·05·06, BLK, COL-01) */
 export function PageView() {
   const { pageId = '' } = useParams();
+  const qc = useQueryClient();
+  // DB-03 첫 화면: DB 페이지로 알려진 id(트리·페이지 캐시·전에 연 DB)면 페이지 메타와 동시에 DB·첫 행을 받는다
+  useEffect(() => {
+    const kind = qc.getQueryData<PageDto>(qk.page(pageId))?.kind ?? findTreeItem(qc, pageId)?.kind;
+    if (pageId && (kind === 'database' || (kind === undefined && isKnownDatabase(pageId))))
+      void prefetchDatabase(qc, pageId);
+  }, [qc, pageId]);
   const page = usePage(pageId);
   const notFound =
     page.error instanceof ApiError && (page.error.status === 404 || page.error.status === 403);

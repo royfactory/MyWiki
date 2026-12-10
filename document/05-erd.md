@@ -102,7 +102,7 @@ erDiagram
 | avatar_key / avatar_version | text / int | | 32/72/192.webp |
 | locale | text | CHECK (`ko`,`en`), NULL = 브라우저 | |
 | timezone | text | NOT NULL DEFAULT `'Asia/Seoul'` | |
-| preferences | jsonb | NOT NULL DEFAULT `'{}'` | 테마, 행 열기 방식(DB-06), 작은 글씨 기본 등 |
+| preferences | jsonb | NOT NULL DEFAULT `'{}'` | `ui`(UI 설정 — `@libro/shared` `UserPreferences`: 테마, 행 열기 방식(DB-06), 사이드바, 작은 글씨·전체 폭 기본) · `notifications`(이메일) |
 | deactivated_at | timestamptz | NULL | 계정 수준 비활성 |
 | created_at / updated_at | timestamptz | | |
 
@@ -274,7 +274,8 @@ erDiagram
 | inherit_path / boundary_page_id / owner_user_id | | `pages`에서 복사(권한 필터를 조인 없이) |
 | deleted | bool | 휴지통 |
 
-**인덱스**: GIN `(title gin_bigm_ops)`, GIN `(body_text gin_bigm_ops)`, GIN `(comment_text gin_bigm_ops)`, GIN `(inherit_path)`, `(workspace_id, updated_at DESC)`
+**인덱스**: GIN `(lower(title) gin_bigm_ops)`, `(lower(body_text) …)`, `(lower(comment_text) …)`, `(lower(db_text) …)`(0009), GIN `(inherit_path)`, `(workspace_id, updated_at DESC)`. `pages`에도 GIN `(lower(title) gin_bigm_ops) WHERE deleted_at IS NULL`(빠른 검색·멘션 제안)
+> 📝 **보정**(2026-12-10, 안정화): 0001의 `title`·`body_text`·`comment_text` 색인을 `lower()` 식으로 바꾸고 `db_text`·`pages.title`을 더했다. 이유: 영문이 섞인 검색(ILIKE)·DB 텍스트 OR·빠른 검색이 30만 행을 순차 스캔했다(09 §11.1 P1).
 - 권한·위치 컬럼은 `pages` 변경 트랜잭션에서 함께 갱신한다(이동·상속 끊기·휴지통).
 
 ### 3.6 권한
@@ -526,13 +527,16 @@ COMMIT;
 
 ### 4.6 검색 (SRCH-02)
 ```sql
+-- 0009부터 대소문자 무시는 lower() 식 색인 (한글·영문 모두 색인을 탄다)
 SELECT s.page_id, s.title, s.updated_at,
-       bigm_similarity(s.title, :q) * 3
-     + CASE WHEN s.body_text LIKE likequery(:q) THEN 1 ELSE 0 END
-     + CASE WHEN s.comment_text LIKE likequery(:q) THEN 0.5 ELSE 0 END AS score
+       bigm_similarity(lower(s.title), lower(:q)) * 3
+     + CASE WHEN lower(s.body_text) LIKE likequery(lower(:q)) THEN 1 ELSE 0 END
+     + CASE WHEN lower(s.db_text) LIKE likequery(lower(:q)) THEN 0.8 ELSE 0 END
+     + CASE WHEN lower(s.comment_text) LIKE likequery(lower(:q)) THEN 0.5 ELSE 0 END AS score
   FROM search_docs s
  WHERE s.workspace_id = :ws AND NOT s.deleted
-   AND (s.title LIKE likequery(:q) OR s.body_text LIKE likequery(:q) OR s.comment_text LIKE likequery(:q))
+   AND (lower(s.title) LIKE likequery(lower(:q)) OR lower(s.body_text) LIKE likequery(lower(:q))
+        OR lower(s.comment_text) LIKE likequery(lower(:q)) OR lower(s.db_text) LIKE likequery(lower(:q)))
    AND <visible(s)>
    AND (:teamspace IS NULL OR s.teamspace_id = :teamspace)
    AND (:verifiedOnly = false OR s.verified)
@@ -606,6 +610,7 @@ SELECT seq, type, page_ids, user_ids, data FROM events
 - `0002_m1_pages_font`: `pages.font`, `files.detected_mime`, 인덱스 `pages (workspace_id, updated_by, updated_at DESC)`(홈 "내가 최근 편집")
 - `0007_admin`: 인덱스 `audit_logs (workspace_id, action, created_at DESC)`(감사 로그 종류 필터), `sessions (user_id, last_seen_at DESC)`(멤버 목록 마지막 접속). 비활성화는 `workspace_members.deactivated_at`(워크스페이스 단위)을 쓴다
 - `0008_security`: `pages` BEFORE INSERT 트리거 `pages_no_tombstone_reuse` — `page_tombstones`에 있는 ID(영구 삭제된 페이지·행)는 다시 쓸 수 없다(23505). API(`insertPage`)도 pages∪page_tombstones를 먼저 확인해 409
+- `0009_search_lower_bigm`: 검색 색인을 `lower(col) gin_bigm_ops`로(제목·본문·댓글·DB 텍스트) + `pages (lower(title)) WHERE deleted_at IS NULL`. 30만 페이지에서 14분, 그동안 쓰기 대기 → 운영은 점검 시간(08 T16, 09 §5.4)
 - 마이그레이션 러너: `libro_migrations` 표(이름·checksum), advisory lock, 이미 적용한 파일이 바뀌면 거부
 - `packages/editor` 스키마 버전(`schema_version`)이 올라가면 문서 마이그레이션 스크립트(worker 작업)로 `ydoc_state`를 변환한다. 변환 전 버전 스냅샷을 남긴다.
 - **시드(개발 전용)**
@@ -613,7 +618,7 @@ SELECT seq, type, page_ids, user_ids, data FROM events
   - 사용자 12명: `admin@sae-a.test`(소유자), `manager@sae-a.test`(관리자), 멤버 10명(부서: 경영지원·생산관리·영업·IT), 비밀번호는 `.env.example`의 `LIBRO_SEED_PASSWORD`
   - 그룹 4개(부서), 팀스페이스 4개(공개 3, 비공개 1 — "IT 보안")
   - 페이지 트리 예시(회의록·매뉴얼·온보딩), 상속 끊은 페이지 1개, DB 예시(업무 트래커: 상태·담당자·마감일) 1개, 기본 템플릿 5종
-  - 대량 시드(성능 측정용, 별도 명령): 페이지 30만, DB 행 5,000 — **별도 DB 인스턴스(5434)에서만**
+  - 대량 시드(성능 측정용, 별도 명령): 페이지 30만, DB 행 5,000 — **별도 DB 인스턴스(5435 `libro_load`, `tests/load/prep/bulk-seed.sql`)에서만**
 
 ---
 

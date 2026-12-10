@@ -53,6 +53,8 @@ run(
   ],
   {
     LIBRO_BASE_PATH: base,
+    // .env의 NODE_ENV=development(개발 서버용)를 이어받으면 React 개발 모드 번들이 된다 → 사용자 화면은 항상 production
+    NODE_ENV: 'production',
   },
 );
 const out = `${web}dist-proxied`;

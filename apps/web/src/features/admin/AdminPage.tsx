@@ -1,5 +1,6 @@
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@libro/ui';
 import { ShieldAlert } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { t } from '../../i18n';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
@@ -26,9 +27,9 @@ export function AdminPage() {
   if (tab !== undefined && !isTab(tab)) return <Navigate to="/settings/admin" replace />;
   const current: AdminTab = isTab(tab) ? tab : 'members';
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 py-10 sm:px-6">
+    <div className="mx-auto w-full max-w-280 px-4 py-10 sm:px-6">
       <p className="m-0 text-ui-body-sm text-secondary">
-        <Link to="/settings" className="text-link hover:underline">
+        <Link to="/settings" className="text-link underline underline-offset-2 hover:no-underline">
           {t('settings.title')}
         </Link>
       </p>
@@ -38,7 +39,8 @@ export function AdminPage() {
         onValueChange={(v) => nav(`/settings/admin/${v}`, { replace: true })}
         className="mt-6"
       >
-        <TabsList label={t('admin.title')}>
+        {/* L7: 360px에서 잘리지 않게 좁으면 줄바꿈 */}
+        <TabsList label={t('admin.title')} className="max-sm:flex-wrap">
           {ADMIN_TABS.map((k) => (
             <TabsTrigger key={k} value={k}>
               {t(`admin.tab.${k}`)}
@@ -68,13 +70,17 @@ export function AdminPage() {
 /** 멤버가 주소로 들어오면: 403 안내 (메뉴에는 보이지 않는다) */
 function AdminForbidden() {
   const nav = useNavigate();
+  // L13: 경고 소리(role=alert) 대신 제목으로 포커스 — 화면 이름으로 읽힌다
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useEffect(() => h1.current?.focus(), []);
   return (
-    <div
-      role="alert"
-      className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center"
-    >
+    <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
       <ShieldAlert size={32} aria-hidden className="text-tertiary" />
-      <h1 className="m-0 text-ui-title-lg font-semibold text-primary">
+      <h1
+        ref={h1}
+        tabIndex={-1}
+        className="m-0 text-ui-title-lg font-semibold text-primary outline-none"
+      >
         {t('admin.forbiddenTitle')}
       </h1>
       <p className="m-0 text-ui-body text-secondary">{t('admin.forbiddenDesc')}</p>

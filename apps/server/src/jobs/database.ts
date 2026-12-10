@@ -68,12 +68,27 @@ export function importCsvHandler(deps: {
       | { mode: 'append'; actorId: string; databaseId: string; body: CsvAppendBody };
     const actor = await actorOf(deps.db, ws, p.actorId);
     if (!actor) return;
+    // M4 웹: 큰 CSV도 진행률 (5% 단위로만 발행)
+    let last = -1;
+    const onProgress = async (progress: number) => {
+      if (last >= 0 && progress < last + 5) return;
+      last = progress;
+      await deps.publisher.run(async (_tx, ev) => {
+        ev.emit(
+          ws,
+          'job.progress',
+          { kind: 'users', userIds: [p.actorId] },
+          { jobId: job.id, kind: 'db.import_csv', progress },
+        );
+      });
+    };
     let result: Record<string, unknown>;
     try {
+      await onProgress(0);
       result =
         p.mode === 'new'
-          ? await deps.csv.importNew(actor, p.body, { inWorker: true })
-          : await deps.csv.append(actor, p.databaseId, p.body, { inWorker: true });
+          ? await deps.csv.importNew(actor, p.body, { inWorker: true, onProgress })
+          : await deps.csv.append(actor, p.databaseId, p.body, { inWorker: true, onProgress });
     } catch (err) {
       result = { error: (err as Error).message };
     }
@@ -82,7 +97,7 @@ export function importCsvHandler(deps: {
         ws,
         'job.completed',
         { kind: 'users', userIds: [p.actorId] },
-        { jobId: job.id, kind: 'db.import_csv', result },
+        { jobId: job.id, kind: 'db.import_csv', progress: 100, result },
       );
     });
   };

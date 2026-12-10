@@ -499,6 +499,13 @@ export const QueryDatabaseResponse = z.object({
 });
 export type QueryDatabaseResponse = z.infer<typeof QueryDatabaseResponse>;
 
+/** GET /databases/:id/rows/:rowId (page.read) — 행 하나 + 속성 값 + 값에 나온 사람. 없거나 다른 DB의 행이면 404 */
+export const RowDetailResponse = z.object({
+  row: RowDto,
+  users: z.record(z.string(), UserRef),
+});
+export type RowDetailResponse = z.infer<typeof RowDetailResponse>;
+
 /** POST /databases/:id/rows (db.edit) — 위치(보기 수동 순서·그룹), 템플릿, 처음 값 */
 export const CreateRowBody = z.object({
   id: z.uuid().optional(),

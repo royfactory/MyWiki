@@ -35,6 +35,7 @@ export const WRITE_LIMITS = {
   'db-cell': [600, 60],
   'db-schema': [120, 60],
   'db-query': [600, 60],
+  preferences: [120, 60],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export type WriteLimitScope = keyof typeof WRITE_LIMITS;

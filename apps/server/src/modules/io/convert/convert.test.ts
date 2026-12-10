@@ -160,3 +160,84 @@ describe('M5 보안', () => {
     expect(performance.now() - t0).toBeLessThan(100);
   });
 });
+
+describe('M5 보안 M-1 변환 스레드', () => {
+  it('M-1 변환은 worker_threads에서 돌고, 시간을 넘기면 IO_TIMEOUT 후 다음 작업은 새 스레드로', async () => {
+    const { ConvertPool } = await import('./convert-pool.js');
+    const pool = new ConvertPool();
+    try {
+      const html = await pool.run('mdHtml', ['# 제목\n\n- [ ] 할 일'], 20_000);
+      const r = await pool.run('toDoc', [html, 'markdown', { images: [], links: [] }], 20_000);
+      expect(r.doc.content?.map((n) => n.type)).toEqual(['heading', 'taskList']);
+      // 이벤트 루프는 막히지 않는다: 큰 변환 중에도 타이머가 돈다
+      const big = `<p>${'가나다 '.repeat(200_000)}</p>`;
+      let ticks = 0;
+      const t = setInterval(() => ticks++, 5);
+      await expect(
+        pool.run('toDoc', [big, 'plain', { images: [], links: [] }], 30),
+      ).rejects.toMatchObject({
+        code: 'IO_TIMEOUT',
+      });
+      clearInterval(t);
+      expect(ticks).toBeGreaterThan(0);
+      const again = await pool.run('mdHtml', ['다시'], 20_000);
+      expect(again).toContain('다시');
+    } finally {
+      await pool.close();
+    }
+  }, 60_000);
+});
+
+describe('IO-05 내보낸 사람의 언어', () => {
+  it('IO-05 정적 렌더·PDF 틀이 내보낸 사람의 언어(인라인 DB 자리 표시·html lang·바닥글 제품 이름)', async () => {
+    const { renderPrintHtml } = await import('./render-print.js');
+    const { buildPdfDocument } = await import('../pdf-document.js');
+    const doc = {
+      type: 'doc',
+      content: [{ type: 'databaseView', attrs: { databaseId: FILE, viewId: null } }],
+    };
+    expect(renderPrintHtml(doc, { lang: 'en' })).toContain('Database');
+    expect(renderPrintHtml(doc, {})).toContain('데이터베이스');
+    const opts = {
+      title: 'T',
+      paper: 'A4' as const,
+      orientation: 'portrait' as const,
+      exportedBy: 'Kim',
+      exportedAt: new Date('2026-12-10T00:00:00Z'),
+    };
+    const en = buildPdfDocument([{ title: 'T', html: '<div class="libro-doc"></div>' }], {
+      ...opts,
+      lang: 'en',
+    });
+    expect(en).toContain('<html lang="en"');
+    expect(en).toContain('SAE-A Libro · Kim');
+    const ko = buildPdfDocument([{ title: 'T', html: '<div class="libro-doc"></div>' }], opts);
+    expect(ko).toContain('<html lang="ko"');
+    expect(ko).toContain('세아리브로 · Kim');
+  });
+});
+
+describe('IO-05 바닥글 시각', () => {
+  it('IO-05 · UX-02 내보낸 사람의 프로필 시간대·언어 형식 (잘못된 시간대는 Asia/Seoul)', async () => {
+    const { exportStamp, buildPdfDocument } = await import('../pdf-document.js');
+    const at = new Date('2026-12-10T05:30:00Z');
+    const ko = exportStamp(at, 'Asia/Seoul', 'ko');
+    expect(ko).toContain('2026');
+    expect(ko).toMatch(/오후 2:30/);
+    const en = exportStamp(at, 'America/New_York', 'en');
+    expect(en).toMatch(/Dec 10, 2026/);
+    expect(en).toMatch(/12:30\s?AM/);
+    expect(en).toMatch(/EST/);
+    expect(exportStamp(at, 'Not/AZone', 'ko')).toBe(exportStamp(at, 'Asia/Seoul', 'ko'));
+    const html = buildPdfDocument([{ title: 'T', html: '<div class="libro-doc"></div>' }], {
+      title: 'T',
+      paper: 'A4',
+      orientation: 'portrait',
+      exportedBy: 'Kim',
+      exportedAt: at,
+      lang: 'en',
+      timeZone: 'Europe/London',
+    });
+    expect(html).toContain('5:30');
+  });
+});

@@ -67,6 +67,7 @@
   --border-strong: var(--p-ink-500);
   --border-focus: var(--p-blue-bright);
   --border-focus-sidebar: var(--p-white);
+  --border-focus-selected: var(--p-blue-bright);
   --border-sidebar: rgba(255,255,255,0.12);
   --border-comment-active: #7F6200;
   --border-floating: rgba(24,27,49,0);
@@ -257,6 +258,7 @@
   --text-page-link-underline: #4A6177;
   --text-danger: #F28B8E;
   --border-default: #1F3549;
+  --border-focus-selected: var(--p-blue-300);
   --border-strong: #7F94AA;
   --border-floating: #56728C;
   --border-comment-active: var(--p-amber-500);

@@ -24,6 +24,7 @@ export function LoginPage() {
   const config = useAuthConfig();
   const ssoError = params.get('sso_error');
   const [logoFailed, setLogoFailed] = useState(false);
+  const [ssoBusy, setSsoBusy] = useState(false);
   // ADM-03 로고: 서버가 /auth/config에 주면 그것(처음 오는 기기도), 없으면 이 기기에 기억한 주소
   const serverLogo = config.data?.workspace?.logoUrl;
   const logo = logoFailed ? null : serverLogo !== undefined ? serverLogo : rememberedLogo();
@@ -54,7 +55,7 @@ export function LoginPage() {
 
   return (
     <main className="flex min-h-full items-center justify-center bg-subtle px-4 py-12">
-      <div className="w-full max-w-[400px]">
+      <div className="w-full max-w-100">
         <div className="mb-6 flex flex-col items-center gap-3">
           {logo && (
             <img
@@ -133,7 +134,10 @@ export function LoginPage() {
                   block
                   variant={config.data.devLogin ? 'secondary' : 'primary'}
                   className={config.data.devLogin ? undefined : 'mt-6'}
+                  // L12: 바깥 로그인 화면으로 넘어가는 동안 진행 표시(두 번 누르기 막음)
+                  loading={ssoBusy}
                   onClick={() => {
+                    setSsoBusy(true);
                     location.href = ssoStartHref(config.data.oidc.startUrl!, nextPath());
                   }}
                 >

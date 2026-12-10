@@ -25,7 +25,7 @@
 │   │   └── scripts/serve-proxied.mjs   # 빌드 결과 + API/WS 프록시 (포트 5280, base path)
 │   ├── server/               # NestJS: --role=api|gateway|collab|worker
 │   │   ├── src/roles/        #   역할별 시작 코드
-│   │   ├── src/common/       #   infra(DB·Redis·로그), permission(can), errors, rate-limit, auth
+│   │   ├── src/common/       #   infra(DB·Redis·로그), metrics(/metrics), permission(can), errors, rate-limit, auth
 │   │   ├── src/modules/      #   도메인별 controller·service·repo
 │   │   ├── src/realtime/     #   publisher, gateway
 │   │   ├── src/collab/       #   Hocuspocus 서버, 저장·파생 추출, 내부 명령
@@ -39,7 +39,7 @@
 │   ├── providers/            # @libro/providers — Storage, Mail, Auth, Directory, Search, Convert
 │   ├── ui/                   # @libro/ui — 디자인 시스템 컴포넌트, 토큰, tailwind 프리셋
 │   └── config/               # @libro/config — tsconfig·eslint 공용 설정
-├── infra/                    # docker compose (프로젝트 sae-a-libro), postgres(+pg_bigm) 이미지, storage 설정
+├── infra/                    # docker compose (프로젝트 sae-a-libro), postgres(+pg_bigm) 이미지, storage 설정, monitoring(알림 규칙 예시)
 ├── tests/
 │   ├── e2e/                  # @libro/e2e — Playwright (timezoneId Asia/Seoul)
 │   └── load/                 # k6 이벤트 WS, Yjs 부하 클라이언트, 장애 스크립트
@@ -88,7 +88,8 @@ apps/desktop ─▶ @libro/shared (브리지 타입만)
 | S3 / Filer UI | 8433 / 8889 | `LIBRO_S3_PORT` |
 | Mailpit SMTP / UI | 1026 / 8026 | `LIBRO_SMTP_PORT` |
 | Mock OIDC | 9180 | `LIBRO_OIDC_PORT` |
-| 부하용 인스턴스 | api 4300 · gateway 4301 · worker 4302 · collab 4303 · pg 5434 · redis 6381 | `tests/load` |
+| QA 스택 (QA 에이전트) | 4300~4303 · 웹 5290 · pg 5434 · redis 6381 | QA 전용 |
+| 부하용 인스턴스 | api 4400 · gateway 4401 · worker 4402 · collab 4403(내부 4413) · collab2 4404(내부 4414) · pg 5435(`sae-a-libro-load-pg`, DB `libro_load`) · redis 6382(`sae-a-libro-load-redis`) | `tests/load/instance.sh` |
 
 ## 5. CLAUDE.md 배치
 | 파일 | 내용 |

@@ -31,6 +31,7 @@ import { PermissionService } from './common/permission/permission.service.js';
 import { Publisher } from './realtime/publisher/publisher.js';
 import { CollabCommandClient } from './collab/command-client.js';
 import { HealthController } from './modules/health/health.controller.js';
+import { MetricsController } from './modules/health/metrics.controller.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { MeController } from './modules/me/me.controller.js';
 import { TicketsController } from './modules/realtime/tickets.controller.js';
@@ -66,6 +67,7 @@ import { CsvService } from './modules/databases/csv.service.js';
 import { IoController } from './modules/io/io.controller.js';
 import { IoService } from './modules/io/io.service.js';
 import { OidcController } from './modules/auth/oidc.controller.js';
+import { PreferencesController } from './modules/me/preferences.controller.js';
 import { AdminMembersController } from './modules/admin/admin-members.controller.js';
 import { AdminMembersService } from './modules/admin/admin-members.service.js';
 import { AdminTeamspacesController } from './modules/admin/admin-teamspaces.controller.js';
@@ -85,6 +87,7 @@ export class AppModule {
       module: AppModule,
       controllers: [
         HealthController,
+        MetricsController,
         AuthController,
         MeController,
         TicketsController,
@@ -108,6 +111,7 @@ export class AppModule {
         DatabasesController,
         IoController,
         OidcController,
+        PreferencesController,
         AdminMembersController,
         AdminTeamspacesController,
         AdminWorkspaceController,

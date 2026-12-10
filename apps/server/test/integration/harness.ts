@@ -21,6 +21,8 @@ import type { StorageProvider } from '@libro/providers';
 export const PASSWORD = 'test-pass-1234';
 export const ORIGIN = 'http://localhost:5273';
 export const PROXIED = '/code/ports/5280/';
+/** 09 §4.2 /metrics Bearer 토큰 (metrics.test.ts) */
+export const METRICS_TOKEN = 'test-metrics-token-test-metrics-token-0123';
 
 export interface Harness {
   config: Config;
@@ -50,6 +52,7 @@ export const testEnv = (pgUrl: string, redisUrl: string): NodeJS.ProcessEnv => (
   LIBRO_PROXIED_BASE_PATH: PROXIED,
   LIBRO_MAIL_DRIVER: 'memory',
   LIBRO_MAIL_ALLOWED_DOMAINS: 'sae-a.test',
+  LIBRO_METRICS_TOKEN: METRICS_TOKEN,
 });
 
 const SEAWEEDFS_IMAGE = 'chrislusf/seaweedfs:4.57';

@@ -49,7 +49,7 @@ test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
       ['callout', /^콜아웃/, '콜아웃글'],
       ['code', /^코드/, 'const a = 1;'],
       ['divider', /^구분선/, null],
-      ['table', /^표/, null],
+      ['table', /^표.*단순 표/, null],
       ['toc', /^목차/, null],
     ];
     // ('@'는 멘션 메뉴를 연다) 자리 표시 줄을 먼저 만들고, 각 줄을 비운 뒤 슬래시로 바꾼다(앞 블록의 Enter 동작에 기대지 않게)
@@ -586,7 +586,7 @@ test.describe('BLK-08 코드 · 표 · 목차', () => {
 
   test('BLK-08 단순 표: 행·열 추가·삭제, 머리글 행·열 토글, 셀 안 인라인 서식', async ({ page }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `표 ${uniq()}`);
-    await slash(page, 'table', /^표/);
+    await slash(page, 'table', /^표.*단순 표/);
     const table = body(page).locator('table');
     await expect(table).toBeVisible();
     const rows0 = await table.locator('tr').count();

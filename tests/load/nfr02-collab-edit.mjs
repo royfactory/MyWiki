@@ -93,15 +93,23 @@ if (arg.ROLE === 'child') {
   const kids = [];
   for (let p = 0; p < PROCS; p++) {
     const ids = Array.from({ length: CLIENTS }, (_, c) => c).filter((c) => c % PROCS === p);
-    const child = fork(self, [...process.argv.slice(2), 'ROLE=child', `IDS=${ids.join(',')}`, `PAGE=${PAGE}`]);
+    const child = fork(self, [
+      ...process.argv.slice(2),
+      'ROLE=child',
+      `IDS=${ids.join(',')}`,
+      `PAGE=${PAGE}`,
+    ]);
     const inbox = [];
     const waiters = [];
     child.on('message', (m) => (waiters.length ? waiters.shift()(m) : inbox.push(m)));
-    const recv = () => (inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => waiters.push(r)));
+    const recv = () =>
+      inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => waiters.push(r));
     kids.push({ child, recv });
-    await recv().then((m) => kids.at(-1).sync = m.sync); // 차례로 연결 (티켓 한도)
+    await recv().then((m) => (kids.at(-1).sync = m.sync)); // 차례로 연결 (티켓 한도)
   }
-  console.log(`connected ${CLIENTS} in ${PROCS} procs (${URLS.join(', ')}), editing ${DURATION_S}s every ~${INTERVAL_MS}ms`);
+  console.log(
+    `connected ${CLIENTS} in ${PROCS} procs (${URLS.join(', ')}), editing ${DURATION_S}s every ~${INTERVAL_MS}ms`,
+  );
   const at = Date.now() + 1000;
   kids.forEach((k) => k.child.send({ t: 'go', at }));
   const sentMsgs = await Promise.all(kids.map((k) => k.recv()));
@@ -143,7 +151,11 @@ if (arg.ROLE === 'child') {
     lostAfterReload,
     syncMs: summary(kids.flatMap((k) => k.sync)),
     target: 'p95 ≤ 300ms, 유실 0, 수렴',
-    pass: checks.every((c) => c.ok) && texts.size === 1 && lostAfterReload === 0 && (latency.p95 ?? 1e9) <= 300,
+    pass:
+      checks.every((c) => c.ok) &&
+      texts.size === 1 &&
+      lostAfterReload === 0 &&
+      (latency.p95 ?? 1e9) <= 300,
   });
   process.exit(0);
 }

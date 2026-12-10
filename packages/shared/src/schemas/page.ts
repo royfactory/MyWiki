@@ -375,6 +375,11 @@ export const PageSummary = z.object({
   icon: PageIcon.nullable(),
   kind: PageKind,
   teamspace: z.object({ id: z.uuid(), name: z.string(), icon: z.string().nullable() }).nullable(),
+  /** DB 행(kind=row)이면 그 DB (경로 표시: "DB 이름 › 행 제목", DB-06). 그 밖은 없음 */
+  database: z
+    .object({ id: z.uuid(), title: z.string(), icon: PageIcon.nullable() })
+    .nullable()
+    .optional(),
 });
 export type PageSummary = z.infer<typeof PageSummary>;
 

@@ -14,16 +14,14 @@ import {
   upsertThread,
 } from '../../api/comments';
 import { suggestMentions } from '../../api/mentions';
-import { errorText, LANGUAGE, LOCALE, t } from '../../i18n';
+import { errorText, LANGUAGE, t } from '../../i18n';
 import { avatarSrc } from '../../lib/basePath';
 import { useSession } from '../../stores/session';
 import { CommentBody } from './CommentBody';
 import { mentionCannotView } from '../pages/editorServices';
+import { fmtDateTime } from '../../lib/format';
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  );
+const when = (iso: string) => fmtDateTime(iso);
 
 export const can = (page: PageDto, a: string) => page.allowedActions.includes(a as never);
 

@@ -825,6 +825,18 @@ export class PagesService {
           SELECT page_id, ydoc_state FROM page_documents WHERE workspace_id = ${ws} AND page_id = ANY(${`{${sources.map((s) => s.id).join(',')}}`}::uuid[])`)
       ).rows.map((r) => [r.page_id, new Uint8Array(r.ydoc_state)]),
     );
+    // M4: 사본 ID를 미리 정해 호스트 본문의 인라인 DB 블록(databaseView) 참조를 사본으로 바꾼다 (보기 ID 포함)
+    const newIds = new Map(sources.map((s) => [s.id, uuidv7()]));
+    const dbSources = sources.filter((s) => s.kind === 'database').map((s) => s.id);
+    const viewMap = new Map(
+      dbSources.length
+        ? (
+            await this.db.execute<{ id: string }>(sql`
+              SELECT id FROM db_views WHERE workspace_id = ${ws} AND database_id = ANY(${`{${dbSources.join(',')}}`}::uuid[])`)
+          ).rows.map((r) => [r.id, uuidv7()] as [string, string])
+        : [],
+    );
+    const remap = new Map([...[...newIds].filter(([k]) => dbSources.includes(k)), ...viewMap]);
     const { result, events } = await this.publisher.run(async (tx, ev: EventBuffer) => {
       const idMap = new Map<string, PageRow>();
       let root: PageRow | null = null;
@@ -852,12 +864,13 @@ export class PagesService {
           : s.sort_key;
         const state = docs.get(s.id);
         const doc = state
-          ? copyDocument(this.processor, state, title)
+          ? copyDocument(this.processor, state, title, remap)
           : buildDocument(this.processor, null, title);
         const row = await insertPage(
           tx,
           ws,
           {
+            id: newIds.get(s.id)!,
             placement,
             parent,
             sortKey,
@@ -878,7 +891,13 @@ export class PagesService {
         if (isRoot) root = row;
       }
       // M4: DB 속성·값·보기·행 템플릿도 복사 (옵션 ID는 그대로, 속성·행 ID는 새로)
-      await copyDatabaseStructure(tx, ws, new Map([...idMap].map(([k, v]) => [k, v.id])), sources);
+      await copyDatabaseStructure(
+        tx,
+        ws,
+        new Map([...idMap].map(([k, v]) => [k, v.id])),
+        sources,
+        viewMap,
+      );
       ev.emit(
         ws,
         'page.created',

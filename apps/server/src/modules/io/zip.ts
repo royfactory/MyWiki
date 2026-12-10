@@ -63,7 +63,15 @@ export function isZip(buf: Uint8Array) {
   );
 }
 
-export async function readZip(buf: Buffer, limits: ZipLimits): Promise<ZipFiles> {
+/**
+ * zip을 푼다. `only`를 주면 그 항목만 푼다(나머지는 선언 크기만 더해 상한을 본다 — docx 점검처럼 일부만 필요할 때
+ * 메모리를 줄인다, M5 보안 L-3)
+ */
+export async function readZip(
+  buf: Buffer,
+  limits: ZipLimits,
+  only?: (path: string) => boolean,
+): Promise<ZipFiles> {
   const zip = await new Promise<yauzl.ZipFile>((resolve, reject) =>
     yauzl.fromBuffer(
       buf,
@@ -101,6 +109,10 @@ export async function readZip(buf: Buffer, limits: ZipLimits): Promise<ZipFiles>
       if (fileName.endsWith('/') || SKIP(path)) return zip.readEntry();
       if (total + entry.uncompressedSize > limits.maxTotalBytes)
         return fail(new IoFailure('IO_TOO_LARGE', 'zip을 푼 크기가 상한을 넘습니다'));
+      if (only && !only(path)) {
+        total += entry.uncompressedSize;
+        return zip.readEntry();
+      }
       zip.openReadStream(entry, (err, stream) => {
         if (err) return fail(new IoFailure('IO_INVALID_FILE', 'zip이 손상되었습니다'));
         const chunks: Buffer[] = [];

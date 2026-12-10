@@ -23,3 +23,4 @@ export * from './schemas/verification.js';
 export * from './schemas/database.js';
 export * from './schemas/admin.js';
 export * from './schemas/io.js';
+export * from './schemas/preferences.js';

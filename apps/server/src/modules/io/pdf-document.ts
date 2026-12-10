@@ -51,6 +51,10 @@ export interface PdfSection {
 }
 
 export interface PdfDocumentOptions {
+  /** 내보낸 사람의 언어 (html lang·바닥글 제품 이름·시각 형식). 기본 ko */
+  lang?: 'ko' | 'en';
+  /** 내보낸 사람의 프로필 시간대 (바닥글 시각). 기본 Asia/Seoul */
+  timeZone?: string;
   title: string;
   paper: 'A4' | 'Letter';
   orientation: 'portrait' | 'landscape';
@@ -58,24 +62,33 @@ export interface PdfDocumentOptions {
   exportedAt: Date;
 }
 
-/** KST "2026-12-10 14:30" */
-export function kstStamp(d: Date): string {
-  const p = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Seoul',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(d);
-  const v = (t: string) => p.find((x) => x.type === t)?.value ?? '';
-  return `${v('year')}-${v('month')}-${v('day')} ${v('hour')}:${v('minute')}`;
+/**
+ * 바닥글 시각: 내보낸 사람의 프로필 시간대(없거나 잘못되면 Asia/Seoul)와 언어 형식 (UX-02).
+ * ko "2026. 12. 10. 오후 2:30 GMT+9" · en "Dec 10, 2026, 2:30 PM GMT+9"
+ */
+export function exportStamp(d: Date, timeZone = 'Asia/Seoul', lang: 'ko' | 'en' = 'ko'): string {
+  const fmt = (tz: string) =>
+    new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'ko-KR', {
+      timeZone: tz,
+      year: 'numeric',
+      month: lang === 'en' ? 'short' : 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(d);
+  try {
+    return fmt(timeZone);
+  } catch {
+    return fmt('Asia/Seoul');
+  }
 }
 
 export function buildPdfDocument(sections: PdfSection[], o: PdfDocumentOptions): string {
   const { css } = loadAssets();
-  const footer = `세아리브로 · ${o.exportedBy} · ${kstStamp(o.exportedAt)}`;
+  // 내보낸 사람의 언어 (제품 이름 06 §11: ko 세아리브로 / en SAE-A Libro)
+  const product = o.lang === 'en' ? 'SAE-A Libro' : '세아리브로';
+  const footer = `${product} · ${o.exportedBy} · ${exportStamp(o.exportedAt, o.timeZone, o.lang)}`;
   const print = `
 @page {
   size: ${o.paper} ${o.orientation};
@@ -97,7 +110,7 @@ body { font-family: var(--font-body); color: var(--text-primary); }
 .libro-toc-h3 { padding-left: 32px; }
 `;
   const d = parseHtmlDocument(
-    '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title></title><style></style></head><body></body></html>',
+    `<!doctype html><html lang="${o.lang === 'en' ? 'en' : 'ko'}"><head><meta charset="utf-8"><title></title><style></style></head><body></body></html>`,
   );
   d.title = o.title;
   d.querySelector('style')!.textContent = `${css}\n${print}`;

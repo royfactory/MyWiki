@@ -9,6 +9,7 @@ import { composing, shortcutLabel } from '../../lib/keys';
 import { isDesktop, openPageInNewWindow } from '../../lib/platform/desktop';
 import { useDebounced } from '../sharing/SubjectSearch';
 import { Highlighted, pathText } from './Highlight';
+import { dbPrefix } from '../../lib/pageTitle';
 
 /**
  * SRCH-01 빠른 검색 (Ctrl/Cmd+K·P, 06 §5.7): 입력 전에는 최근 방문 10개, 150ms 뒤 제목 검색,
@@ -84,7 +85,7 @@ function QuickSearchBody({ close }: { close: () => void }) {
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKey}
           placeholder={t('search.placeholder')}
-          className="h-10 min-w-0 flex-1 rounded-sm border-0 bg-transparent px-1 text-ui-input-lg text-primary outline-none placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+          className="h-10 min-w-0 flex-1 rounded-sm border-0 bg-transparent px-1 text-ui-input-lg text-primary outline-none focus-visible:outline-solid placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -121,6 +122,7 @@ function QuickSearchBody({ close }: { close: () => void }) {
                 {it.page.icon?.type === 'emoji' ? it.page.icon.value : <FileText size={16} />}
               </span>
               <span className="min-w-0 shrink truncate text-ui-body text-primary">
+                {dbPrefix(it.page) && <span className="text-secondary">{dbPrefix(it.page)}</span>}
                 <Highlighted
                   text={it.page.title || t('page.untitled')}
                   matches={it.page.title ? it.titleMatches : []}

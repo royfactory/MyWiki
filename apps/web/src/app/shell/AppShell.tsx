@@ -1,4 +1,5 @@
 import { DbDialogs } from '../../features/database/DbDialogs';
+import { startPreferencesSync } from '../../lib/preferences';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
@@ -51,6 +52,9 @@ export function AppShell() {
   const toast = useToast();
 
   useRealtimeConnection(bootstrap.data?.eventCursor);
+  // 사용자 UI 설정(테마·사이드바·행 여는 방식)을 서버와 맞춘다 (기기 사이 공유)
+  const meId = bootstrap.data?.me.id;
+  useEffect(() => (meId ? startPreferencesSync(meId) : undefined), [meId]);
   useDesktopIntegration(); // DESK-02·03 데스크톱 앱이면 뱃지·알림 클릭·딥링크
 
   useEffect(() => {

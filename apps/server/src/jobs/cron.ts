@@ -5,6 +5,7 @@ import type { StorageProvider } from '@libro/providers';
 import { TIMINGS } from '@libro/shared';
 import { sql } from 'drizzle-orm';
 import type { Logger } from '../common/infra/logger.js';
+import { cronFailures } from '../common/metrics/metrics.js';
 import type { PermissionService } from '../common/permission/permission.service.js';
 import { purgeExpiredTrash } from '../modules/trash/purge.js';
 import { reviewReminders } from '../modules/verifications/review-cron.js';
@@ -61,7 +62,10 @@ export class CronScheduler {
           running = true;
           const p = withCronLock(this.o.pool, t.name, t.run)
             .then(() => undefined)
-            .catch((err) => this.o.logger.error({ err, task: t.name }, 'cron failed'))
+            .catch((err) => {
+              cronFailures.inc({ task: t.name });
+              this.o.logger.error({ err, task: t.name }, 'cron failed');
+            })
             .finally(() => {
               running = false;
               this.inFlight.delete(p);

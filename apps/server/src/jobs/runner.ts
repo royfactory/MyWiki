@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../common/infra/logger.js';
 import { JOBS_WAKE_KEY } from '../realtime/publisher/publisher.js';
+import { jobDuration, jobsFailed, jobTypeLabel, redisErrors } from '../common/metrics/metrics.js';
 
 // 04 §2 jobs 아웃박스 러너. `SELECT … FOR UPDATE SKIP LOCKED`로 여러 worker가 겹치지 않게 하나씩 가져간다.
 // 성공하면 행을 지우고, 실패하면 지수 백오프로 다시, MAX_ATTEMPTS를 넘으면 dead_at.
@@ -36,7 +37,11 @@ export class JobRunner {
       logger: Logger;
       pollMs?: number;
     },
-  ) {}
+  ) {
+    this.known = new Set(Object.keys(o.handlers));
+    o.blocking.on('error', () => redisErrors.inc({ client: 'blocking' }));
+  }
+  private readonly known: ReadonlySet<string>;
 
   get idle() {
     return this.active === 0;
@@ -73,14 +78,18 @@ export class JobRunner {
       if (!job) break;
       n++;
       this.active++;
+      const done = jobDuration.startTimer({ type: jobTypeLabel(job.type, this.known) });
       try {
         const handler = this.o.handlers[job.type];
         if (!handler) throw new Error(`핸들러 없음: ${job.type}`);
         await handler(job);
         await this.o.db.execute(sql`DELETE FROM jobs WHERE id = ${job.id}`);
+        done({ outcome: 'ok' });
       } catch (err) {
+        done({ outcome: 'error' });
         const attempts = job.attempts + 1;
         const dead = attempts >= MAX_ATTEMPTS;
+        jobsFailed.inc({ type: jobTypeLabel(job.type, this.known), dead });
         this.o.logger.warn({ err, jobId: job.id, type: job.type, attempts, dead }, 'jobs: failed');
         await this.o.db.execute(sql`
           UPDATE jobs SET attempts = ${attempts}, locked_at = NULL, locked_by = NULL,

@@ -35,8 +35,11 @@ describe('WS-01 마이그레이션', () => {
   it('SRCH-02 search_docs에 gin_bigm_ops, pages에 inherit_path·ancestor_ids GIN', async () => {
     const idx = await q(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname='public'`);
     const def = (n: string) => idx.find((i) => i.indexname === n)?.indexdef ?? '';
-    expect(def('search_docs_title_bigm')).toContain('gin_bigm_ops');
-    expect(def('search_docs_body_bigm')).toContain('gin_bigm_ops');
+    // 0009: lower() 식 색인 (한글·영문 모두 색인, db_text 포함)
+    expect(def('search_docs_title_lower_bigm')).toContain('gin_bigm_ops');
+    expect(def('search_docs_body_lower_bigm')).toContain('gin_bigm_ops');
+    expect(def('search_docs_db_lower_bigm')).toContain('lower(db_text)');
+    expect(def('pages_title_lower_bigm')).toContain('gin_bigm_ops');
     expect(def('pages_inherit_path_gin')).toContain('gin (inherit_path)');
     expect(def('pages_ancestor_ids_gin')).toContain('gin (ancestor_ids)');
     expect(def('pages_tree_idx')).toContain('WHERE');

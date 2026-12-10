@@ -21,6 +21,8 @@ export async function copyDatabaseStructure(
   ws: string,
   pageMap: Map<string, string>,
   sources: PageRow[],
+  /** 원본 보기 ID → 사본 보기 ID (미리 정해 두면 본문의 databaseView.viewId를 같이 바꿀 수 있다) */
+  viewMap: Map<string, string> = new Map(),
 ) {
   for (const src of sources.filter((s) => s.kind === 'database')) {
     const dst = pageMap.get(src.id)!;
@@ -61,7 +63,7 @@ export async function copyDatabaseStructure(
     }>(sql`
       SELECT id, name, type, config, sort_key FROM db_views WHERE workspace_id = ${ws} AND database_id = ${src.id}`);
     for (const v of views) {
-      const id = uuidv7();
+      const id = viewMap.get(v.id) ?? uuidv7();
       await tx.execute(sql`
         INSERT INTO db_views (id, database_id, workspace_id, name, type, config, sort_key)
         VALUES (${id}, ${dst}, ${ws}, ${v.name}, ${v.type}, ${remap(v.config, allMap)}::jsonb, ${v.sort_key})`);

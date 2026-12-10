@@ -6,23 +6,20 @@ import { Link, useSearchParams } from 'react-router';
 import { useBootstrap } from '../../api/queries';
 import { useSearch } from '../../api/search';
 import { VerificationBadge } from '../verification/Verification';
-import { errorText, LOCALE, t } from '../../i18n';
+import { errorText, t } from '../../i18n';
 import { avatarSrc } from '../../lib/basePath';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { SubjectSearch, useDebounced, type PickedSubject } from '../sharing/SubjectSearch';
 import { Highlighted, pathText } from './Highlight';
+import { fmtDate, zonedDayStartIso } from '../../lib/format';
+import { dbPrefix } from '../../lib/pageTitle';
 
 // SRCH-02~04 전체 검색: 필터(팀스페이스·만든 사람·편집한 사람·수정일·종류·제목만·검증된 문서만), 구절 2개 강조, 더 보기
 
 type Updated = '' | 'today' | '7d' | '30d' | 'custom';
-/** yyyy-mm-dd(이 기기 시간대) → ISO. to는 그 날 끝(다음 날 0시) */
-const dayIso = (d: string, plus = 0) => {
-  const x = new Date(`${d}T00:00:00`);
-  x.setDate(x.getDate() + plus);
-  return x.toISOString();
-};
-const when = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' }).format(new Date(iso));
+/** yyyy-mm-dd(사용자 프로필 시간대) → ISO. to는 그 날 끝(다음 날 0시) */
+const dayIso = (d: string, plus = 0) => zonedDayStartIso(d, plus);
+const when = (iso: string) => fmtDate(iso);
 
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
@@ -284,6 +281,7 @@ function HitCard({ h }: { h: SearchHit }) {
           to={`/p/${h.page.id}`}
           className="min-w-0 truncate text-ui-title font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-focus"
         >
+          {dbPrefix(h.page) && <span className="text-secondary">{dbPrefix(h.page)}</span>}
           <Highlighted text={title} matches={h.page.title ? h.titleMatches : []} />
         </Link>
         {h.verification ? (

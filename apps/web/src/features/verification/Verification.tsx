@@ -5,15 +5,15 @@ import { AlertTriangle, BadgeCheck, PencilLine, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useBootstrap } from '../../api/queries';
 import { unverifyPage, verifyPage } from '../../api/verification';
-import { errorText, LOCALE, t } from '../../i18n';
+import { errorText, t } from '../../i18n';
 import { avatarSrc } from '../../lib/basePath';
 import { useSession } from '../../stores/session';
 import { SubjectSearch, type PickedSubject } from '../sharing/SubjectSearch';
+import { fmtDate } from '../../lib/format';
 
 // VRF-01~03 문서 검증: 제목 옆 배지(검증됨 · 검토 필요 · 검증 후 수정됨), 검증·해제 대화상자
 
-const day = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' }).format(new Date(iso));
+const day = (iso: string) => fmtDate(iso);
 
 /** 배지 글자 (색만으로 구분하지 않게 늘 글자 포함) */
 export function verificationLabel(v: VerificationDto): string {

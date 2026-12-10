@@ -1,7 +1,7 @@
 import type { AdminTeamspaceDto } from '@libro/shared';
 import { IconButton, Input, Menu, Select, Skeleton, useToast, type MenuEntry } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { Lock, MoreHorizontal, Search } from 'lucide-react';
+import { Layers, Lock, MoreHorizontal, Search } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
@@ -81,7 +81,7 @@ export function TeamspacesAdmin() {
   const nameCell = (ts: AdminTeamspaceDto) => (
     <span className="flex min-w-0 items-center gap-2">
       <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center">
-        {ts.icon ?? '▪'}
+        {ts.icon ?? <Layers size={16} className="text-tertiary" />}
       </span>
       <span className="truncate">{ts.name}</span>
       {ts.visibility === 'closed' && (
@@ -214,6 +214,7 @@ function TsDialog({ pending, onClose }: { pending: Pending; onClose: () => void 
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<PickedSubject | null>(null);
+  const [typed, setTyped] = useState('');
   const { ts, kind } = pending;
   const run = (p: Promise<unknown>, message: string) => {
     setBusy(true);
@@ -249,7 +250,7 @@ function TsDialog({ pending, onClose }: { pending: Pending; onClose: () => void 
           )
         }
       >
-        <TargetPicker target={target} onPick={setTarget} />
+        <TargetPicker target={target} onPick={setTarget} label={t('admin.ts.newOwner')} />
       </ConfirmDialog>
     );
   const conf = {
@@ -278,16 +279,29 @@ function TsDialog({ pending, onClose }: { pending: Pending; onClose: () => void 
       go: () => run(joinAsAdmin(ts.id), t('admin.ts.joinedDone', { name })),
     },
   }[kind];
+  // ADM·M5 검토 L10(결정): 삭제는 이름을 직접 입력해야 확정, 화면에서 되돌릴 수 없음을 알린다
+  const deleting = kind === 'delete';
   return (
     <ConfirmDialog
       open
       busy={busy}
-      danger={kind === 'delete'}
+      danger={deleting}
+      disabled={deleting && typed.trim() !== name}
+      focusCancel={!deleting}
       title={conf.title}
       description={conf.desc}
       confirmLabel={conf.label}
       onClose={onClose}
       onConfirm={conf.go}
-    />
+    >
+      {deleting && (
+        <Input
+          label={t('admin.ts.deleteType', { name })}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          autoComplete="off"
+        />
+      )}
+    </ConfirmDialog>
   );
 }

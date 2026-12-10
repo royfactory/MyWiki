@@ -10,6 +10,7 @@ import {
   PropertyMutationResponse,
   QueryDatabaseResponse,
   RowMutationResponse,
+  RowDetailResponse,
   RowTemplateDto,
   RowTemplateListResponse,
   ViewMutationResponse,
@@ -56,11 +57,13 @@ export const configKey = (c: ViewConfig | undefined | null) => (c ? JSON.stringi
 
 // ── 읽기 ────────────────────────────────────────────────
 
+const fetchDatabase = async (id: string) => DatabaseDto.parse(await api('GET', `/databases/${id}`));
+
 export function useDatabase(id: string | null | undefined) {
   return useQuery({
     queryKey: qk.database(id ?? ''),
     enabled: !!id,
-    queryFn: async () => DatabaseDto.parse(await api('GET', `/databases/${id}`)),
+    queryFn: () => fetchDatabase(id!),
     retry: (n, e) => n < 1 && !(e instanceof ApiError && e.status < 500),
     staleTime: 30_000,
   });
@@ -125,7 +128,9 @@ export function useRows(
           viewId: view!.id,
           cursor: pageParam,
           limit: opts.limit ?? 100,
-          ...(opts.overrides ? { overrides: opts.overrides } : {}),
+          // 화면이 보는 설정 그대로 보낸다: 방금 바꾼 보기 설정의 저장(PATCH)이 끝나기 전에 조회해도
+          // 키(설정 지문)와 결과가 어긋나지 않게 (편집 미만의 임시 설정도 같은 길)
+          overrides: { ...view!.config, ...(opts.overrides ?? {}) },
           ...(opts.groupKey !== undefined ? { groupKey: opts.groupKey } : {}),
           withSummary: !pageParam,
         },
@@ -134,6 +139,55 @@ export function useRows(
     getNextPageParam: (last) => last.nextCursor,
     staleTime: 30_000,
   });
+}
+
+/** 첫 쪽 조회 (useRows와 같은 요청·키) */
+const firstPageFn =
+  (dbId: string, viewId: string) =>
+  ({ pageParam, signal }: { pageParam: string | null; signal: AbortSignal }) =>
+    queryRows(dbId, { viewId, cursor: pageParam, limit: 100, withSummary: !pageParam }, signal);
+
+// 첫 화면 대기 줄이기: DB 페이지로 알려진 id면 GET /pages와 동시에 DB·첫 보기 행을 받아 둔다
+const KNOWN_KEY = 'libro.db.known';
+function knownDbIds(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(KNOWN_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+/** 열어 본 DB를 기억 (다음에 새로 고침해도 페이지와 같이 받는다, 최근 200개) */
+export function rememberDatabase(id: string) {
+  try {
+    const list = [id, ...knownDbIds().filter((x) => x !== id)].slice(0, 200);
+    localStorage.setItem(KNOWN_KEY, JSON.stringify(list));
+  } catch {
+    // 저장소를 못 쓰면 기억하지 않는다
+  }
+}
+export const isKnownDatabase = (id: string) => knownDbIds().includes(id);
+
+/** DB와 첫 보기 첫 쪽(임시 설정 없음)을 미리 받는다. 이미 캐시에 있으면 요청하지 않는다 */
+export async function prefetchDatabase(qc: QueryClient, dbId: string) {
+  try {
+    const db = await qc.ensureQueryData({
+      queryKey: qk.database(dbId),
+      queryFn: () => fetchDatabase(dbId),
+      staleTime: 30_000,
+    });
+    const view = db.views[0];
+    if (!view || view.type !== 'table') return;
+    await qc.prefetchInfiniteQuery({
+      queryKey: rowsKey(dbId, view, undefined),
+      initialPageParam: null as string | null,
+      queryFn: firstPageFn(dbId, view.id),
+      getNextPageParam: (last: RowsPage) => last.nextCursor,
+      staleTime: 30_000,
+    });
+  } catch {
+    // 일반 페이지였거나 볼 수 없다 → 화면이 평소대로 받는다
+  }
 }
 
 /** 받은 행을 하나로 (각 쪽의 users도 합친다). 첫 쪽의 total·groups·calcs가 요약 */
@@ -158,6 +212,12 @@ export function flattenRows(data: RowsData | undefined) {
     calcs: first?.calcs ?? {},
   };
 }
+
+/** GET /databases/:id/rows/:rowId — 행 하나 + 값에 나온 사람 (DB-06 행 피크·행 페이지) */
+export const fetchRow = async (dbId: string, rowId: string, signal?: AbortSignal) =>
+  RowDetailResponse.parse(
+    await api('GET', `/databases/${dbId}/rows/${rowId}`, signal ? { signal } : {}),
+  );
 
 export function useRowTemplates(dbId: string | null) {
   return useQuery({

@@ -143,13 +143,13 @@ test.describe('PERM-06 숨김 원칙', () => {
     const admin = await loginApi('admin');
     const victim = await loginApi('yoon.seoyeon');
     const id = uid('yoon.seoyeon');
-    const probe = await admin.call('PATCH', `/admin/members/${id}`, { status: 'deactivated' });
+    const probe = await admin.call('PATCH', `/admin/members/${id}`, { active: false });
     test.skip(probe.status === 404 || probe.status === 405, `ADM-01 비활성화 API 없음(${probe.status}) — ADM 단계`);
     try {
       expect(probe.status).toBeLessThan(300);
       expect((await victim.call('GET', '/bootstrap')).status).toBe(401);
     } finally {
-      await admin.call('PATCH', `/admin/members/${id}`, { status: 'active' });
+      await admin.call('PATCH', `/admin/members/${id}`, { active: true });
       await admin.dispose();
       await victim.dispose();
     }

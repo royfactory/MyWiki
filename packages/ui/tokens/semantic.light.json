@@ -35,6 +35,7 @@
   "border.strong": "{ink.500}",
   "border.focus": "{blue.bright}",
   "border.focus-sidebar": "{white}",
+  "border.focus-selected": "{blue.bright}",
   "border.sidebar": "rgba(255,255,255,0.12)",
   "border.comment-active": "#7F6200",
   "border.floating": "rgba(24,27,49,0)",

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import type { Editor } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   extract,
@@ -15,13 +15,14 @@ import { BLOCKS, filterBlocks } from './blocks.js';
 import { LibroEditor } from './LibroEditor.js';
 import { createTranslate } from './messages.js';
 import { slashItems } from './menus/SlashMenu.js';
+import { menuHost } from './menu-host.js';
 import { testServices } from './test-services.test-util.js';
 
 const DB = '0193b6a0-0000-7000-8000-0000000000d1';
 const VIEW = '0193b6a0-0000-7000-8000-0000000000d2';
 const BID = '01JF0000000000000000000009';
-const doc = (...content: unknown[]) => ({ type: 'doc', content });
-const dbNode = (attrs: Record<string, unknown>) => ({
+const doc = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
+const dbNode = (attrs: Record<string, unknown>): JSONContent => ({
   type: 'databaseView',
   attrs: { blockId: BID, ...attrs },
 });
@@ -75,6 +76,21 @@ describe('DB-01 인라인 DB 블록 노드 databaseView {databaseId, viewId}', (
     expect(html).toContain('data-type="database-view"');
     expect(html).toContain(`data-database-id="${DB}"`);
     expect(html).toContain('데이터베이스');
+  });
+
+  it('M4 검토 L 정적 렌더 자리 표시는 받는 사람 언어로', () => {
+    expect(renderStaticHtml(doc(dbNode({ databaseId: DB })), { lang: 'en' })).toContain('Database');
+  });
+
+  it('M4 검토 H6 대화상자 안 편집기의 메뉴는 그 대화상자 안에 붙는다', () => {
+    const dlg = document.createElement('div');
+    dlg.setAttribute('role', 'dialog');
+    const ed = document.createElement('div');
+    dlg.appendChild(ed);
+    document.body.appendChild(dlg);
+    expect(menuHost(ed)).toBe(dlg);
+    expect(menuHost(document.createElement('div'))).toBe(document.body);
+    dlg.remove();
   });
 
   it('DB-01 슬래시 /table·/board는 인라인 DB가 먼저, /database는 전체 페이지 DB', () => {

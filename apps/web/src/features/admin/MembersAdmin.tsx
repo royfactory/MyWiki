@@ -123,38 +123,46 @@ export function MembersAdmin() {
     ];
   };
 
-  const roleControl = (m: AdminMemberDto) =>
-    m.role === 'owner' || !can(m).role ? (
+  // ADM·M5 검토 M2: 표 안 Select는 방향키 한 번에 확인창이 뜬다 → 역할 글자 + "역할 바꾸기" 버튼, Select는 대화상자 안
+  const roleControl = (m: AdminMemberDto) => (
+    <span className="flex items-center gap-1.5">
       <Badge tone={m.role === 'member' ? 'muted' : 'brand'}>{t(ROLE_KEY[m.role])}</Badge>
+      {can(m).role && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t('admin.members.changeRoleOf', { name: m.name })}
+          onClick={() =>
+            setPending({
+              kind: 'role',
+              member: m,
+              role: m.role === 'admin' ? 'member' : 'admin',
+            })
+          }
+        >
+          {t('admin.members.changeRole')}
+        </Button>
+      )}
+    </span>
+  );
+
+  // L8: 할 수 있는 일이 하나도 없으면 메뉴를 숨긴다(자리만 유지)
+  const actions = (m: AdminMemberDto) =>
+    menu(m).every((x) => typeof x !== 'object' || !('key' in x) || x.disabled) ? (
+      <span className="inline-block size-7" aria-hidden />
     ) : (
-      <Select
-        label={t('admin.members.roleOf', { name: m.name })}
-        hideLabel
-        value={m.role}
-        options={[
-          { value: 'member', label: t('admin.role.member') },
-          { value: 'admin', label: t('admin.role.admin') },
-        ]}
-        onChange={(e) =>
-          setPending({ kind: 'role', member: m, role: e.target.value as 'admin' | 'member' })
+      <Menu
+        label={t('admin.members.actionsOf', { name: m.name })}
+        align="end"
+        items={menu(m)}
+        trigger={
+          <IconButton
+            label={t('admin.members.actionsOf', { name: m.name })}
+            icon={<MoreHorizontal size={16} />}
+          />
         }
-        className="w-28"
       />
     );
-
-  const actions = (m: AdminMemberDto) => (
-    <Menu
-      label={t('admin.members.actionsOf', { name: m.name })}
-      align="end"
-      items={menu(m)}
-      trigger={
-        <IconButton
-          label={t('admin.members.actionsOf', { name: m.name })}
-          icon={<MoreHorizontal size={16} />}
-        />
-      }
-    />
-  );
 
   const nameCell = (m: AdminMemberDto) => (
     <div className="flex min-w-0 items-center gap-2">
@@ -362,24 +370,7 @@ function PendingDialog({ pending, onClose }: { pending: Pending; onClose: () => 
     );
 
   if (pending.kind === 'role')
-    return (
-      <ConfirmDialog
-        open
-        busy={busy}
-        title={t('admin.members.roleTitle', { name: m.name })}
-        description={t(
-          pending.role === 'admin' ? 'admin.members.toAdminDesc' : 'admin.members.toMemberDesc',
-        )}
-        confirmLabel={t('admin.members.roleConfirm')}
-        onClose={onClose}
-        onConfirm={() =>
-          run(
-            updateMember(m.id, { role: pending.role }),
-            t('admin.members.roleChanged', { name: m.name }),
-          )
-        }
-      />
-    );
+    return <RoleDialog member={m} initial={pending.role} onClose={onClose} onDone={done} />;
 
   if (pending.kind === 'transfer')
     return (
@@ -486,6 +477,8 @@ export function TargetPicker({
   // M3 검토 H5 규칙: 고르면 검색창이 사라지므로 "바꾸기"로 포커스
   const changeRef = useRef<HTMLButtonElement>(null);
   const picked = useRef(false);
+  /** "바꾸기"를 누르면 다시 나온 검색창으로 포커스 */
+  const reopened = useRef(false);
   useEffect(() => {
     if (target && picked.current) changeRef.current?.focus();
   }, [target]);
@@ -506,7 +499,16 @@ export function TargetPicker({
               <span className="ml-2 text-ui-caption text-tertiary">{target.detail}</span>
             )}
           </span>
-          <Button size="sm" variant="ghost" onClick={() => onPick(null)}>
+          <Button
+            ref={changeRef}
+            size="sm"
+            variant="ghost"
+            aria-label={t('admin.changeOf', { label, name: target.name })}
+            onClick={() => {
+              reopened.current = true;
+              onPick(null);
+            }}
+          >
             {t('admin.change')}
           </Button>
         </div>
@@ -522,10 +524,66 @@ export function TargetPicker({
         label={label}
         placeholder={t('admin.members.targetPlaceholder')}
         groups={false}
-        autoFocus={autoFocus}
-        onPick={onPick}
+        autoFocus={autoFocus || reopened.current}
+        onPick={(x) => {
+          picked.current = true;
+          onPick(x);
+        }}
         {...(exclude ? { exclude: new Set([exclude]) } : {})}
       />
     </div>
+  );
+}
+
+/** 역할 바꾸기: 대화상자 안에서 고르고 "역할 바꾸기"로 확정 (ADM·M5 검토 M2) */
+function RoleDialog({
+  member: m,
+  initial,
+  onClose,
+  onDone,
+}: {
+  member: AdminMemberDto;
+  initial: 'admin' | 'member';
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const toast = useToast();
+  const [role, setRole] = useState<'admin' | 'member'>(initial);
+  const [busy, setBusy] = useState(false);
+  return (
+    <ConfirmDialog
+      open
+      busy={busy}
+      focusCancel={false}
+      disabled={role === m.role}
+      title={t('admin.members.roleTitle', { name: m.name })}
+      confirmLabel={t('admin.members.roleConfirm')}
+      onClose={onClose}
+      onConfirm={() => {
+        setBusy(true);
+        updateMember(m.id, { role })
+          .then(() => onDone(t('admin.members.roleChanged', { name: m.name })))
+          .catch((e: unknown) => {
+            setBusy(false);
+            toast.show({ message: adminError(e), tone: 'danger' });
+          });
+      }}
+    >
+      <div className="flex flex-col gap-2">
+        <Select
+          label={t('admin.members.newRole')}
+          value={role}
+          onChange={(e) => setRole(e.target.value as 'admin' | 'member')}
+          options={[
+            { value: 'member', label: t('admin.role.member') },
+            { value: 'admin', label: t('admin.role.admin') },
+          ]}
+          className="max-w-48"
+        />
+        <p className="m-0 text-ui-body-sm text-secondary">
+          {t(role === 'admin' ? 'admin.members.toAdminDesc' : 'admin.members.toMemberDesc')}
+        </p>
+      </div>
+    </ConfirmDialog>
   );
 }

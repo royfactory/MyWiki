@@ -26,7 +26,8 @@ import {
   UserPlus,
   type LucideIcon,
 } from 'lucide-react';
-import { LANGUAGE, LOCALE, t, type MessageKey } from '../../i18n';
+import { LOCALE, t, type MessageKey } from '../../i18n';
+import { fmtDateTime, userTimeZone, zonedDayStartIso } from '../../lib/format';
 
 // DB 값 표시 규격 (06 §5.6 "속성 값 표시")와 타입 도우미
 
@@ -63,18 +64,6 @@ export const TAG_CLASS: Record<TagColor, string> = {
   purple: 'bg-block-purple-bg text-block-purple',
   pink: 'bg-block-pink-bg text-block-pink',
   red: 'bg-block-red-bg text-block-red',
-};
-/** 상태 태그 앞 점 6px (글자색과 같은 계열) */
-export const DOT_CLASS: Record<TagColor, string> = {
-  gray: 'bg-[var(--block-gray)]',
-  brown: 'bg-[var(--block-brown)]',
-  orange: 'bg-[var(--block-orange)]',
-  yellow: 'bg-[var(--block-yellow)]',
-  green: 'bg-[var(--block-green)]',
-  blue: 'bg-[var(--block-blue)]',
-  purple: 'bg-[var(--block-purple)]',
-  pink: 'bg-[var(--block-pink)]',
-  red: 'bg-[var(--block-red)]',
 };
 /** 다른 사람이 편집 중인 셀 테두리 (06 §2.4 collab-1~8) */
 export const COLLAB_OUTLINE = [
@@ -142,25 +131,16 @@ export function parseDate(s: string): Date {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(s);
 }
 
-const dateFmt = new Intl.DateTimeFormat(
-  LOCALE,
-  LANGUAGE === 'ko'
-    ? { year: 'numeric', month: 'numeric', day: 'numeric' }
-    : { year: 'numeric', month: 'short', day: 'numeric' },
-);
-const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, {
-  ...(LANGUAGE === 'ko'
-    ? { year: 'numeric', month: 'numeric', day: 'numeric' }
-    : { year: 'numeric', month: 'short', day: 'numeric' }),
-  hour: '2-digit',
-  minute: '2-digit',
-});
+// 날짜만(YYYY-MM-DD)은 달력 날짜라 시간대와 무관하게 그 날로, 시각(ISO)은 사용자 프로필 시간대로 (lib/format)
+const dateOnlyFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeZone: 'UTC' });
 
-/** 06 §5.6 날짜: `YYYY. M. D.`(ko) / `MMM D, YYYY`(en). 시각이 있으면 시:분 */
+/** 06 §5.6 날짜: `YYYY. M. D.`(ko) / `MMM D, YYYY`(en). 시각이 있으면 사용자 시간대 시:분 */
 export function formatDate(s: string): string {
-  const d = parseDate(s);
-  if (Number.isNaN(d.getTime())) return s;
-  return /T/.test(s) ? dateTimeFmt.format(d) : dateFmt.format(d);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m)
+    return dateOnlyFmt.format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s : fmtDateTime(d);
 }
 export function formatDateValue(v: CellValue): string {
   if (typeof v === 'string') return formatDate(v);
@@ -168,10 +148,41 @@ export function formatDateValue(v: CellValue): string {
   return v.end ? `${formatDate(v.start)} → ${formatDate(v.end)}` : formatDate(v.start);
 }
 
+/** 사용자 시간대의 벽시계 값 (YYYY-MM-DD, HH:mm) */
+function zonedParts(d: Date): { day: string; time: string } {
+  const tz = userTimeZone();
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    ...(tz ? { timeZone: tz } : {}),
+  }).formatToParts(d);
+  const n = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  return { day: `${n('year')}-${n('month')}-${n('day')}`, time: `${n('hour')}:${n('minute')}` };
+}
+
 /** 오늘 (사용자 시간대 기준 YYYY-MM-DD) */
 export function todayIso(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  return zonedParts(now).day;
+}
+
+/** ISO 시각 → datetime-local 입력값 (사용자 시간대 벽시계) */
+export function isoToZonedInput(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const z = zonedParts(d);
+  return `${z.day}T${z.time}`;
+}
+
+/** datetime-local 입력값(사용자 시간대 벽시계) → ISO */
+export function zonedInputToIso(local: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(local);
+  if (!m) return null;
+  const start = new Date(zonedDayStartIso(m[1]!)).getTime();
+  return new Date(start + (Number(m[2]) * 60 + Number(m[3])) * 60_000).toISOString();
 }
 
 const intFmt = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });

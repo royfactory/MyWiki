@@ -1,3 +1,4 @@
+/* global __ENV, __VU, open */
 // NFR-03 이벤트 WebSocket 1,000 연결 (k6, grafana/k6 Docker). 연결 유지 + page.created 수신 지연
 //   docker run --rm --network host -v $PWD/tests/load:/scripts -v /tmp/libro-load/data:/data -v /tmp/libro-load/results:/out \
 //     -e VUS=1000 -e HOLD_S=120 grafana/k6:latest run /scripts/ws-events.js
@@ -49,24 +50,28 @@ export default function () {
   const ticket = t.json('ticket');
   const started = Date.now();
   let isReady = false;
-  const res = ws.connect(`${GW}?ticket=${ticket}`, { headers: { Origin: 'http://localhost:5273' } }, (socket) => {
-    socket.on('message', (raw) => {
-      const f = JSON.parse(raw);
-      if (f.t === 'ping') socket.send('{"t":"pong"}');
-      else if (f.t === 'ready' && !isReady) {
-        isReady = true;
-        ready.add(true);
-        connectMs.add(Date.now() - started);
-      } else if (f.t === 'ev' && f.type === 'page.created') {
-        const m = /LT\|(\d+(?:\.\d+)?)/.exec((f.data && f.data.page && f.data.page.title) || '');
-        if (m) {
-          delivery.add(Date.now() - Number(m[1]));
-          received.add(1);
+  const res = ws.connect(
+    `${GW}?ticket=${ticket}`,
+    { headers: { Origin: 'http://localhost:5273' } },
+    (socket) => {
+      socket.on('message', (raw) => {
+        const f = JSON.parse(raw);
+        if (f.t === 'ping') socket.send('{"t":"pong"}');
+        else if (f.t === 'ready' && !isReady) {
+          isReady = true;
+          ready.add(true);
+          connectMs.add(Date.now() - started);
+        } else if (f.t === 'ev' && f.type === 'page.created') {
+          const m = /LT\|(\d+(?:\.\d+)?)/.exec((f.data && f.data.page && f.data.page.title) || '');
+          if (m) {
+            delivery.add(Date.now() - Number(m[1]));
+            received.add(1);
+          }
         }
-      }
-    });
-    socket.setTimeout(() => socket.close(), Math.max(1000, holdUntil - Date.now()));
-  });
+      });
+      socket.setTimeout(() => socket.close(), Math.max(1000, holdUntil - Date.now()));
+    },
+  );
   if (!isReady) ready.add(false);
   check(res, { 'ws 101': (r) => r && r.status === 101 });
 }
@@ -76,10 +81,14 @@ export function handleSummary(data) {
     '/out/k6-ws-events.json': JSON.stringify(data, null, 2),
     stdout: JSON.stringify(
       Object.fromEntries(
-        ['event_delivery_ms', 'ws_ready', 'events_received', 'ws_connect_ready_ms', 'ws_sessions', 'checks'].map((k) => [
-          k,
-          data.metrics[k] ? data.metrics[k].values : null,
-        ]),
+        [
+          'event_delivery_ms',
+          'ws_ready',
+          'events_received',
+          'ws_connect_ready_ms',
+          'ws_sessions',
+          'checks',
+        ].map((k) => [k, data.metrics[k] ? data.metrics[k].values : null]),
       ),
       null,
       2,

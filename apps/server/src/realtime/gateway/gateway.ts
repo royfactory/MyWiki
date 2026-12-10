@@ -18,6 +18,13 @@ import type { Redis } from 'ioredis';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Logger } from '../../common/infra/logger.js';
 import { stripBasePath } from '../../common/infra/base-path.js';
+import {
+  gatewayConnectionsOpened,
+  gatewayDeliveryDuration,
+  gatewayReplayed,
+  gatewayResyncs,
+  gatewayUpgradesRejected,
+} from '../../common/metrics/metrics.js';
 import { consumeTicket } from '../../common/auth/tickets.js';
 import { revokedKey } from '../../common/auth/session.service.js';
 import { type PermissionService, uuidArray } from '../../common/permission/permission.service.js';
@@ -55,6 +62,8 @@ interface Conn {
   /** 프레임 처리 직렬화 (재전송·구멍 메우기·전달 순서 보장) */
   chain: Promise<void>;
   ephTimes: number[];
+  /** eph에 싣는 표시 이름 (서버가 정한다, 처음 쓸 때 읽음) */
+  displayName?: Promise<string>;
 }
 
 export interface GatewayOptions {
@@ -122,6 +131,7 @@ export class Gateway {
   // ── 연결 ─────────────────────────────────────────────
   private async handleUpgrade(req: IncomingMessage, socket: Socket, head: Buffer) {
     const reject = (status: number, text: string) => {
+      gatewayUpgradesRejected.inc({ status });
       socket.write(`HTTP/1.1 ${status} ${text}\r\n\r\n`);
       socket.destroy();
     };
@@ -157,6 +167,7 @@ export class Gateway {
         ephTimes: [],
       };
       this.conns.add(conn);
+      gatewayConnectionsOpened.inc();
       ws.on('message', (data) => this.onFrame(conn, data.toString()));
       ws.on('pong', () => (conn.missed = 0));
       ws.on('close', () => this.conns.delete(conn));
@@ -185,7 +196,7 @@ export class Gateway {
     else if (cursor > upTo || upTo - cursor > LIMITS.replayMax) return this.resync(conn, upTo);
     else {
       conn.cursor = cursor;
-      const ok = await this.fill(conn, upTo, true);
+      const ok = await this.fill(conn, upTo, true, 'cursor');
       if (!ok) return this.resync(conn, upTo);
     }
     conn.replaying = false;
@@ -195,6 +206,7 @@ export class Gateway {
   }
 
   private resync(conn: Conn, upTo: number) {
+    gatewayResyncs.inc();
     conn.cursor = upTo;
     conn.replaying = false;
     conn.queue = conn.queue.filter((e) => e.seq > upTo);
@@ -213,7 +225,12 @@ export class Gateway {
    * (conn.cursor, upTo] 이벤트를 DB에서 읽어 보낸다. checkRetention이면 첫 이벤트가 cursor+1이 아닐 때(48시간 보관이
    * 지나 앞이 지워짐) false
    */
-  private async fill(conn: Conn, upTo: number, checkRetention: boolean): Promise<boolean> {
+  private async fill(
+    conn: Conn,
+    upTo: number,
+    checkRetention: boolean,
+    reason: 'cursor' | 'gap' | 'catchup',
+  ): Promise<boolean> {
     let first = true;
     // QA B12: 이 재전송 동안 판정 캐시 (구독은 바뀔 수 있으니 페이지 역할만 담는다)
     const cache = newAdmitCache();
@@ -255,6 +272,7 @@ export class Gateway {
             at: new Date(r.created_at).toISOString(),
           },
           cache,
+          reason,
         );
       }
     }
@@ -326,7 +344,7 @@ export class Gateway {
 
   private async handleLive(conn: Conn, e: WireEvent) {
     if (e.seq <= conn.cursor) return; // 이미 보냄 (재전송과 겹침)
-    if (e.seq > conn.cursor + 1) await this.fill(conn, e.seq - 1, false); // 구멍
+    if (e.seq > conn.cursor + 1) await this.fill(conn, e.seq - 1, false, 'gap'); // 구멍
     if (e.seq === conn.cursor + 1) await this.deliver(conn, e);
   }
 
@@ -338,14 +356,20 @@ export class Gateway {
     for (const [ws, list] of byWs) {
       const upTo = await this.currentSeq(ws).catch(() => 0);
       for (const c of list)
-        if (c.cursor < upTo) this.enqueue(c, async () => void (await this.fill(c, upTo, false)));
+        if (c.cursor < upTo)
+          this.enqueue(c, async () => void (await this.fill(c, upTo, false, 'catchup')));
     }
   }
 
   /** 받는 사람 필터 (04 §10.3 audience) 후 전송. 보내지 않아도 cursor는 넘긴다 */
-  private async deliver(conn: Conn, e: WireEvent, cache?: AdmitCache) {
+  private async deliver(
+    conn: Conn,
+    e: WireEvent,
+    cache?: AdmitCache,
+    replay?: 'cursor' | 'gap' | 'catchup',
+  ) {
     conn.cursor = Math.max(conn.cursor, e.seq);
-    if (await this.admit(conn, e, cache))
+    if (await this.admit(conn, e, cache)) {
       this.send(conn, {
         t: 'ev',
         seq: e.seq,
@@ -354,6 +378,13 @@ export class Gateway {
         at: e.at,
         data: publicData(e.data),
       });
+      // 09 §4.2 실시간 전달 지연 / DB에서 다시 보낸 수
+      if (replay) gatewayReplayed.inc({ reason: replay });
+      else {
+        const sent = (Date.now() - Date.parse(e.at)) / 1000;
+        if (sent >= 0) gatewayDeliveryDuration.observe(undefined, sent);
+      }
+    }
   }
 
   /**
@@ -450,12 +481,18 @@ export class Gateway {
         conn.ephTimes = conn.ephTimes.filter((t) => now - t < 5_000);
         if (conn.ephTimes.length >= 20) return;
         conn.ephTimes.push(now);
-        const data: Record<string, unknown> = {
-          ...(parsed.data as Record<string, unknown>),
-          userId: conn.userId,
-        };
-        const dbId = typeof data.dbId === 'string' ? data.dbId.toLowerCase() : null;
+        // M4 웹: 보내는 사람이 정한 값은 dbId·rowId·propertyId만 받고 userId·name은 연결 사용자 값으로 덮어쓴다
+        const raw = (parsed.data ?? {}) as Record<string, unknown>;
+        const uuidOrNull = (v: unknown) =>
+          typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v.toLowerCase() : null;
+        const dbId = uuidOrNull(raw.dbId);
         if (!dbId) return;
+        const rowId = uuidOrNull(raw.rowId);
+        const propertyId = uuidOrNull(raw.propertyId);
+        conn.displayName ??= this.o.db
+          .execute<{ name: string }>(sql`SELECT name FROM users WHERE id = ${conn.userId}`)
+          .then((r) => r.rows[0]?.name ?? '')
+          .catch(() => '');
         // L5 보내는 사람도 그 DB를 볼 수 있어야 한다 (편집 프레즌스는 edit 이상만 의미 있지만 view로 충분히 숨긴다)
         this.enqueue(conn, async () => {
           if (!(await this.o.perms.pageRole(conn, dbId))) return;
@@ -466,7 +503,13 @@ export class Gateway {
                 ws: conn.workspaceId,
                 from: conn.id,
                 type: parsed.type,
-                data: { ...data, dbId },
+                data: {
+                  dbId,
+                  rowId: rowId && propertyId ? rowId : null,
+                  propertyId: rowId && propertyId ? propertyId : null,
+                  userId: conn.userId,
+                  name: await conn.displayName!,
+                },
               }),
             )
             .catch(() => {});

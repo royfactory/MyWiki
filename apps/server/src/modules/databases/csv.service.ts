@@ -153,7 +153,7 @@ export class CsvService {
   async importNew(
     a: Actor,
     body: CsvImportBody,
-    opts: { inWorker?: boolean } = {},
+    opts: { inWorker?: boolean; onProgress?: (pct: number) => Promise<void> } = {},
   ): Promise<CsvImportResponse> {
     const n = [body.parentId, body.teamspaceId, body.private].filter((x) => x !== undefined).length;
     if (n !== 1)
@@ -251,6 +251,9 @@ export class CsvService {
           ),
         })),
         a.userId,
+        opts.onProgress
+          ? (done, total) => opts.onProgress!(Math.round((done / total) * 95))
+          : undefined,
       );
       ev.emit(
         ws,
@@ -270,7 +273,7 @@ export class CsvService {
     a: Actor,
     dbId: string,
     body: CsvAppendBody,
-    opts: { inWorker?: boolean } = {},
+    opts: { inWorker?: boolean; onProgress?: (pct: number) => Promise<void> } = {},
   ): Promise<CsvImportResponse> {
     const ws = a.workspaceId;
     const dbPage = await this.dbs.page(a, dbId, 'db.edit');
@@ -331,6 +334,9 @@ export class CsvService {
             .map(([i, p]) => [p, cellFromText(p, r[i] ?? '')] as [PropertyRow, CellValue]),
         })),
         a.userId,
+        opts.onProgress
+          ? (done, total) => opts.onProgress!(Math.round((done / total) * 95))
+          : undefined,
       );
       ev.emit(
         ws,

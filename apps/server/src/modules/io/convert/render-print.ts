@@ -6,6 +6,8 @@ import { parseHtmlDocument } from './html-import.js';
 // 글자는 모두 DOM API(textContent·setAttribute)로 넣는다 — HTML 문자열을 손으로 잇지 않는다.
 
 export interface PrintRenderOptions {
+  /** 정적 렌더 문구 언어 (인라인 DB 자리 표시 등). 기본 ko */
+  lang?: 'ko' | 'en';
   /** 이미지 fileId → img src (보통 data URL). null이면 빈 틀 + 대체 글자 */
   imageSrc?: (fileId: string) => string | null;
   /** 볼 수 있는 페이지의 제목. null = 볼 수 없음(제목을 드러내지 않는다) */
@@ -18,7 +20,7 @@ export interface PrintRenderOptions {
 export function renderPrintHtml(doc: JSONContent, o: PrintRenderOptions = {}): string {
   const untitled = o.labels?.untitled ?? '제목 없음';
   const inaccessible = o.labels?.inaccessible ?? '접근할 수 없는 페이지';
-  const d = parseHtmlDocument(`<body>${renderStaticHtml(doc)}</body>`);
+  const d = parseHtmlDocument(`<body>${renderStaticHtml(doc, { lang: o.lang ?? 'ko' })}</body>`);
   const root = d.body.firstElementChild as HTMLElement;
   const title = (id: string) => {
     const t = o.pageTitle?.(id);

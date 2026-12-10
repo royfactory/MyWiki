@@ -8,8 +8,9 @@ import { fileUrl, uploadFile } from '../../api/files';
 import { qk } from '../../api/keys';
 import { updatePage } from '../../api/pages';
 import { patchPageEverywhere } from '../../api/tree-cache';
-import { errorText, LOCALE, t } from '../../i18n';
+import { errorText, t } from '../../i18n';
 import { useCommentsUi } from '../comments/store';
+import { fmtDate } from '../../lib/format';
 
 // PAGE-02 페이지 머리 (06 §5.4): 커버 220px(위치 조정), 아이콘 72px(커버에 -36px 겹침), 제목 위 호버 버튼 줄, 메타 줄
 
@@ -343,9 +344,7 @@ export function PageMeta({
           {page.locked.by
             ? t('page.lockedBy', {
                 name: page.locked.by.name,
-                date: new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' }).format(
-                  new Date(page.locked.at),
-                ),
+                date: fmtDate(page.locked.at),
               })
             : t('page.locked')}
         </span>

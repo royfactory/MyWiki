@@ -11,6 +11,8 @@ export interface CheckboxProps {
   ariaLabel?: string;
   disabled?: boolean;
   className?: string;
+  /** 표 안처럼 방향키로만 닿게 할 때 -1 (DB-03 탭 정지 규칙) */
+  tabIndex?: number;
 }
 
 /** 06 §5.3 할 일 체크박스와 같은 모양: 16px, 모서리 4px, border.strong, 체크되면 action.primary + 흰 체크 */
@@ -21,6 +23,7 @@ export function Checkbox({
   ariaLabel,
   disabled,
   className,
+  tabIndex,
 }: CheckboxProps) {
   const id = useId();
   return (
@@ -29,6 +32,7 @@ export function Checkbox({
         id={id}
         checked={checked}
         disabled={disabled}
+        {...(tabIndex !== undefined ? { tabIndex } : {})}
         aria-label={label ? undefined : ariaLabel}
         onCheckedChange={(v) => onCheckedChange(v === true)}
         className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-line-strong bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 data-[state=checked]:border-action-primary data-[state=checked]:bg-action-primary"

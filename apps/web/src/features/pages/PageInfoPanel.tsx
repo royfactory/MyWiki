@@ -4,11 +4,9 @@ import { avatarSrc } from '../../lib/basePath';
 import { Avatar } from '@libro/ui';
 import { usePageInfo } from '../../api/pages';
 import { errorText, LOCALE, t } from '../../i18n';
+import { fmtDateTime } from '../../lib/format';
 
-const dt = (iso: string) =>
-  new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  );
+const dt = (iso: string) => fmtDateTime(iso);
 const num = (n: number) => new Intl.NumberFormat(LOCALE).format(n);
 
 /** PAGE-06 페이지 정보: 만든 사람·때, 마지막 편집, 글자 수(공백 포함/제외), 블록 수 */

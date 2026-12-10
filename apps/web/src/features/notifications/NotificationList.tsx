@@ -9,10 +9,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { markRead, useNotifications } from '../../api/notifications';
-import { errorText, LANGUAGE, LOCALE, t, type MessageKey } from '../../i18n';
+import { errorText, LANGUAGE, t, type MessageKey } from '../../i18n';
 import { avatarSrc } from '../../lib/basePath';
 import { useCommentsUi } from '../comments/store';
 import { roleOptions } from '../sharing/ShareDialog';
+import { fmtDate } from '../../lib/format';
+import { pageTitleText } from '../../lib/pageTitle';
 
 // NOTI-01 알림 문구는 웹이 type + data + actors로 만든다 (ko/en)
 
@@ -39,6 +41,9 @@ export function notificationText(n: NotificationDto): string {
             ? 'noti.type.access_denied'
             : 'noti.type.access_approved'
           : (`noti.type.${n.type}` as MessageKey);
+  // 볼 수 없게 된 알림은 서버가 data를 비운다 → 역할이 없으면 괄호 없는 문구 (빈 "()" 방지)
+  if ((key === 'noti.type.shared' || key === 'noti.type.access_approved') && !n.data.role)
+    return t(`${key}NoRole` as MessageKey, { who });
   return t(key, { who, role: n.data.role ? t(`role.${n.data.role}` as MessageKey) : '' });
 }
 
@@ -53,7 +58,7 @@ const ago = (iso: string) => {
   if (diff < 3600) return rtf.format(-Math.floor(diff / 60), 'minute');
   if (diff < 86400) return rtf.format(-Math.floor(diff / 3600), 'hour');
   if (diff < 86400 * 7) return rtf.format(-Math.floor(diff / 86400), 'day');
-  return new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' }).format(new Date(iso));
+  return fmtDate(iso);
 };
 
 /** 06 §5.7 알림 행 64px, 안 읽음은 왼쪽 6px 점 + 제목 600. 누르면 읽음 + 그 자리로 이동 */
@@ -71,7 +76,11 @@ export function NotificationRow({
   const unread = !n.readAt;
   const actor = n.actors[0];
   const blocked = !n.accessible || n.pageState === 'inaccessible';
-  const pageText = blocked ? t('noti.inaccessible') : n.page?.title || t('page.untitled');
+  const pageText = blocked
+    ? t('noti.inaccessible')
+    : n.page
+      ? pageTitleText(n.page)
+      : t('page.untitled');
   const open = () => {
     if (unread)
       void markRead(qc, { ids: [n.id] }).catch(() =>

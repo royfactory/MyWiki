@@ -44,9 +44,15 @@ export interface PeekState {
   rowId: string;
   rowIds: string[];
   mode: 'side' | 'center';
+  /** 연 요소 (닫으면 여기로, H5) */
+  opener?: HTMLElement | null;
 }
 export const usePeek = create<{ peek: PeekState | null }>(() => ({ peek: null }));
-export const openPeek = (p: PeekState) => usePeek.setState({ peek: p });
+/** 열기: 이미 열려 있으면(이전·다음·방식 바꾸기) 처음 연 요소를 그대로 둔다 */
+export const openPeek = (p: PeekState) =>
+  usePeek.setState((s) => ({
+    peek: { ...p, opener: s.peek ? (s.peek.opener ?? null) : (p.opener ?? null) },
+  }));
 export const closePeek = () => usePeek.setState({ peek: null });
 
 // ── DB-07 편집 중인 셀 (eph db.cell_focus) ─────────────────────
@@ -120,10 +126,7 @@ export function wireCellFocus() {
 }
 
 /** 내가 편집을 시작·끝냄 → 같은 DB를 연 사람에게 알린다 */
-export function sendCellFocus(
-  dbId: string,
-  focus: { rowId: string; propertyId: string; name: string } | null,
-) {
+export function sendCellFocus(dbId: string, focus: { rowId: string; propertyId: string } | null) {
   realtimeClient()?.sendEphemeral(
     'db.cell_focus',
     focus ? { dbId, ...focus } : { dbId, rowId: null, propertyId: null },
