@@ -176,6 +176,7 @@ export class PagesService {
     }
     // 클라이언트가 정한 ID는 한 번도 쓰인 적 없어야 한다 (휴지통·영구 삭제 포함, 0003 page_tombstones)
     if (body.id) {
+      // tenant-scope: 페이지 ID는 전역 고유 — 다른 워크스페이스에서 쓰인 ID도 거부해야 한다
       const { rows } = await this.db.execute(sql`
         SELECT 1 FROM pages WHERE id = ${body.id} UNION ALL SELECT 1 FROM page_tombstones WHERE id = ${body.id} LIMIT 1`);
       if (rows.length) throw new DomainError('CONFLICT', '쓸 수 없는 페이지 ID입니다');
@@ -275,7 +276,7 @@ export class PagesService {
       row.locked_by,
     ]);
     const { rows: fol } = await this.db.execute<{ muted: boolean }>(
-      sql`SELECT muted FROM page_followers WHERE page_id = ${row.id} AND user_id = ${actor.userId}`,
+      sql`SELECT muted FROM page_followers WHERE workspace_id = ${actor.workspaceId} AND page_id = ${row.id} AND user_id = ${actor.userId}`,
     );
     const editable = allowedActions.includes('page.edit');
     return {
@@ -425,6 +426,15 @@ export class PagesService {
         sql`UPDATE pages SET ${sql.join(set, sql`, `)} WHERE workspace_id = ${ws} AND id = ${id}`,
       );
       ev.emit(ws, 'page.updated', { kind: 'pages', pageIds: [id] }, { pageId: id, changes: body });
+      // VRF-01 활동 기록: 잠금·해제 (같은 트랜잭션)
+      if (locked !== undefined)
+        await audit(tx, {
+          workspaceId: ws,
+          actorId: actor.userId,
+          action: locked ? 'page.locked' : 'page.unlocked',
+          targetType: 'page',
+          targetId: id,
+        });
       return (await getPage(tx, ws, id))!;
     });
     if (locked !== undefined) await this.perms.changed(ws, { pageIds: [id] });
@@ -460,6 +470,15 @@ export class PagesService {
         { kind: 'pages', pageIds: [id] },
         { rootId: id, parentId: row.parent_id, teamspaceId: row.teamspace_id },
       );
+      // VRF-01 활동 기록
+      await audit(tx, {
+        workspaceId: ws,
+        actorId: actor.userId,
+        action: 'page.trashed',
+        targetType: 'page',
+        targetId: id,
+        data: { count: ids.length, trashBatchId: batch },
+      });
       return ids;
     });
     await this.perms.changed(ws, { pageIds: result });
@@ -611,6 +630,7 @@ export class PagesService {
             },
           },
         );
+      // 감사: 팀스페이스를 넘는 이동은 page.moved_across(관리 감사 로그), 그 밖의 위치 변경은 page.moved (VRF-01 활동 기록)
       if (from.teamspaceId !== target.placement.teamspaceId)
         await audit(tx, {
           workspaceId: ws,
@@ -619,6 +639,15 @@ export class PagesService {
           targetType: 'page',
           targetId: id,
           data: { from, to: target.placement, count: rows.length },
+        });
+      else if (to.parentId !== from.parentId || to.ownerUserId !== from.ownerUserId)
+        await audit(tx, {
+          workspaceId: ws,
+          actorId: actor.userId,
+          action: 'page.moved',
+          targetType: 'page',
+          targetId: id,
+          data: { from, to, count: rows.length },
         });
       return { moved, ids: rows.map((r) => r.id) };
     });
@@ -884,9 +913,11 @@ export class PagesService {
           this.processor.schemaVersion,
         );
         await tx.execute(sql`UPDATE pages SET cover = ${s.cover ? JSON.stringify(s.cover) : null}::jsonb, full_width = ${s.full_width},
-                               small_text = ${s.small_text}, font = ${s.font} WHERE id = ${row.id}`);
+                               small_text = ${s.small_text}, font = ${s.font} WHERE workspace_id = ${ws} AND id = ${row.id}`);
         if (s.is_inline_db)
-          await tx.execute(sql`UPDATE pages SET is_inline_db = true WHERE id = ${row.id}`);
+          await tx.execute(
+            sql`UPDATE pages SET is_inline_db = true WHERE workspace_id = ${ws} AND id = ${row.id}`,
+          );
         idMap.set(s.id, row);
         if (isRoot) root = row;
       }

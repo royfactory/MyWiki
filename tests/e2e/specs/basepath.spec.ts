@@ -1,4 +1,12 @@
-import { API, BASE_URL, createPage, loginApi, loginUi, teamspaceByName, uniq } from '../support/api';
+import {
+  API,
+  BASE_URL,
+  createPage,
+  loginApi,
+  loginUi,
+  teamspaceByName,
+  uniq,
+} from '../support/api';
 import { body } from '../support/editor';
 import { expect, test } from '../support/fixtures';
 import { png } from '../support/images';
@@ -20,23 +28,39 @@ test.describe('UX-08 base path', () => {
       if (u.origin !== ORIGIN) return;
       if (!u.pathname.startsWith(BASE_PATH)) outside.push(u.pathname);
       // 첫 refresh 401(로그인 전)은 정상
-      if (r.status() >= 400 && !(r.status() === 401 && u.pathname.endsWith('/auth/refresh'))) bad.push(`${r.status()} ${u.pathname}`);
+      if (r.status() >= 400 && !(r.status() === 401 && u.pathname.endsWith('/auth/refresh')))
+        bad.push(`${r.status()} ${u.pathname}`);
     });
     page.on('websocket', (ws) => sockets.push(new URL(ws.url()).pathname));
-    page.on('console', (m) => m.type() === 'error' && !/401/.test(m.text()) && bad.push(`console: ${m.text()}`));
+    page.on(
+      'console',
+      (m) => m.type() === 'error' && !/401/.test(m.text()) && bad.push(`console: ${m.text()}`),
+    );
     await loginUi(page, 'park.minsu', `p/${p.id}`);
     await expect(body(page)).toHaveAttribute('contenteditable', 'true');
     await expect(page.getByRole('banner', { name: '상단 바' }).getByText('저장됨')).toBeVisible();
     await body(page).click();
     await page.keyboard.type('base path 입력');
     // 링크는 base path 포함
-    const hrefs = await page.getByRole('navigation', { name: '사이드바' }).getByRole('link').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-    expect(hrefs.every((h) => h?.startsWith(BASE_PATH.replace(/\/$/, ''))), hrefs.join(',')).toBe(true);
+    const hrefs = await page
+      .getByRole('navigation', { name: '사이드바' })
+      .getByRole('link')
+      .evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    expect(
+      hrefs.every((h) => h?.startsWith(BASE_PATH.replace(/\/$/, ''))),
+      hrefs.join(','),
+    ).toBe(true);
     // 깊은 링크 새로 고침
     await page.reload();
     await expect(body(page)).toContainText('base path 입력');
-    expect(sockets.some((x) => x.startsWith(`${BASE_PATH}rt`)), sockets.join(',')).toBe(true);
-    expect(sockets.some((x) => x.startsWith(`${BASE_PATH}collab`)), sockets.join(',')).toBe(true);
+    expect(
+      sockets.some((x) => x.startsWith(`${BASE_PATH}rt`)),
+      sockets.join(','),
+    ).toBe(true);
+    expect(
+      sockets.some((x) => x.startsWith(`${BASE_PATH}collab`)),
+      sockets.join(','),
+    ).toBe(true);
     expect(outside, outside.join(',')).toEqual([]);
     expect(bad, bad.join('\n')).toEqual([]);
     await s.dispose();
@@ -54,7 +78,11 @@ test.describe('UX-08 base path', () => {
     expect(noSlash.status).toBe(308);
     expect(noSlash.headers.get('location')).toBe(BASE_PATH);
     // Refresh 쿠키 Path는 base 포함
-    const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ email: 'park.minsu@sae-a.test', password: 'libro-dev-1234' }) });
+    const r = await fetch(`${API}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ email: 'park.minsu@sae-a.test', password: 'libro-dev-1234' }),
+    });
     expect(r.headers.get('set-cookie')).toContain(`Path=${BASE_PATH}api/v1/auth`);
   });
 
@@ -62,8 +90,48 @@ test.describe('UX-08 base path', () => {
     // 아바타 5MB 초과: api 직접(4300)은 413. 브라우저처럼 Expect 헤더 없이 보낸다
     const s = await loginApi('choi.jiwon');
     const big = Buffer.concat([await png(10, 10), Buffer.alloc(5 * 1024 * 1024 + 10)]);
-    const r = await s.ctx.fetch(`${API}/me/avatar`, { method: 'PUT', headers: { authorization: `Bearer ${s.token}`, 'content-type': 'image/png' }, data: big });
-    expect(r.status(), `proxy status ${r.status()} ${await r.text()}`).toBe(413);
+    // QA7: 프록시는 한도를 넘는 순간 413을 보내고 연결을 닫는다. 클라이언트가 본문을 아직 쓰는 중이면
+    // 쓰기 쪽에서 EPIPE·ECONNRESET이 나지만 응답(413)은 이미 와 있다 → 응답 이벤트로 상태 코드를 확인한다
+    const { request } = await import('node:http');
+    const res = await new Promise<{ status: number | null; body: string; writeErr: string | null }>(
+      (resolve, reject) => {
+        let writeErr: string | null = null;
+        let settled = false;
+        const done = (v: { status: number | null; body: string }) => {
+          if (settled) return;
+          settled = true;
+          resolve({ ...v, writeErr });
+        };
+        const req = request(`${API}/me/avatar`, {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${s.token}`,
+            'content-type': 'image/png',
+            'content-length': String(big.length),
+            origin: ORIGIN,
+          },
+        });
+        req.on('response', (res) => {
+          let body = '';
+          res.on('data', (c) => (body += String(c)));
+          res.on('end', () => done({ status: res.statusCode ?? null, body }));
+          res.on('error', () => done({ status: res.statusCode ?? null, body }));
+        });
+        req.on('error', (e: NodeJS.ErrnoException) => {
+          if (e.code === 'EPIPE' || e.code === 'ECONNRESET') {
+            writeErr = e.code;
+            // 응답이 먼저 와 있으면 response 쪽이 끝낸다. 끝내 응답이 없으면 실패로 본다
+            setTimeout(() => done({ status: null, body: `no response (${e.code})` }), 2_000);
+          } else reject(e);
+        });
+        req.end(big);
+      },
+    );
+    test.info().annotations.push({
+      type: 'note',
+      description: `413 확인: status ${res.status}, 쓰기 오류 ${res.writeErr ?? '없음'}`,
+    });
+    expect(res.status, `proxy status ${res.status} ${res.body}`).toBe(413);
     await s.dispose();
   });
 });

@@ -4,6 +4,7 @@ import { TeamspaceVisibility, WorkspaceRole } from '../permission/roles.js';
 import { CursorQuery, IsoDateTime, cursorPage } from './common.js';
 import { UserRef } from './user.js';
 import { WorkspaceSettings } from './workspace.js';
+import { PROVISIONAL } from '../defaults/provisional.js';
 
 // ADM-01~04 관리 화면 계약 (04 §9.2 "관리"). 모든 /admin 경로는 workspace.manage(관리자·소유자),
 // 관리자 지정·해제와 소유권 이전은 workspace.manage_admins(소유자만, 서비스에서 확인 → 403)
@@ -198,6 +199,13 @@ export const AUDIT_ACTIONS = [
   'page.moved_across',
   'page.verified',
   'page.unverified',
+  // VRF-01 페이지 활동 기록 (GET /pages/:id/activity)
+  'page.locked',
+  'page.unlocked',
+  'page.moved',
+  'page.version_restored',
+  'page.trashed',
+  'page.restored',
   // DB CSV (DB-08)
   'db.csv_imported',
   'db.csv_exported',
@@ -273,7 +281,7 @@ export type AuditLogListResponse = z.infer<typeof AuditLogListResponse>;
  * 열: 시각(UTC ISO), 행위자 이름, 행위자 이메일, 종류, 대상 종류, 대상 ID, IP, 내용(JSON). 수식 주입 방지(= + - @ 탭 CR 앞에 ')
  */
 export const AuditLogExportQuery = AuditLogQuery.omit({ cursor: true, limit: true });
-export const AUDIT_EXPORT_MAX = 50_000;
+export const AUDIT_EXPORT_MAX = PROVISIONAL.auditExportMax; // D-ADM02
 
 /** 기본 목록 크기 */
 export const ADMIN_PAGE_SIZE = LIMITS.pageSizeDefault;

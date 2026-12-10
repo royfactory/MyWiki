@@ -79,6 +79,7 @@ export async function loadWorkspace(
 
 /** 사용자의 활성 워크스페이스 (MVP는 하나, WS-01) */
 export async function primaryWorkspaceOf(db: Database, userId: string): Promise<string | null> {
+  // tenant-scope: 워크스페이스를 정하기 전(로그인) — 사용자 본인의 멤버십만
   const { rows } = await db.execute<{ workspace_id: string }>(sql`
     SELECT m.workspace_id FROM workspace_members m JOIN users u ON u.id = m.user_id
      WHERE m.user_id = ${userId} AND m.deactivated_at IS NULL AND u.deactivated_at IS NULL

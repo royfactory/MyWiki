@@ -10,6 +10,7 @@ import { isDesktop, openPageInNewWindow } from '../../lib/platform/desktop';
 import { useDebounced } from '../sharing/SubjectSearch';
 import { Highlighted, pathText } from './Highlight';
 import { dbPrefix } from '../../lib/pageTitle';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 /**
  * SRCH-01 빠른 검색 (Ctrl/Cmd+K·P, 06 §5.7): 입력 전에는 최근 방문 10개, 150ms 뒤 제목 검색,
@@ -38,10 +39,14 @@ function QuickSearchBody({ close }: { close: () => void }) {
   const rows = dq ? items.length + 1 : items.length; // + "전체 검색에서 보기"
   const [active, setActive] = useState(0);
   const id = useId();
-  useEffect(() => setActive(0), [dq]);
+  // SRCH-01 (QA5): 결과 목록이 바뀔 때마다(검색어·응답·개수) 첫 행으로. 마우스가 그 자리에 있어도
+  // 실제로 움직이기 전에는(pointermove) 선택을 바꾸지 않는다.
+  const listKey = `${dq}\u0000${items.map((it) => it.page.id).join(',')}`;
+  useEffect(() => setActive(0), [listKey]);
+  const safeActive = rows ? Math.min(active, rows - 1) : 0;
   useEffect(() => {
-    document.getElementById(`${id}-${active}`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [active, id]);
+    document.getElementById(`${id}-${safeActive}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [safeActive, id]);
 
   const go = (i: number, newWindow: boolean) => {
     const it = items[i];
@@ -60,13 +65,13 @@ function QuickSearchBody({ close }: { close: () => void }) {
     if (composing(e)) return;
     if (e.key === 'ArrowDown' && rows) {
       e.preventDefault();
-      setActive((a) => (a + 1) % rows);
+      setActive((a) => (Math.min(a, rows - 1) + 1) % rows);
     } else if (e.key === 'ArrowUp' && rows) {
       e.preventDefault();
-      setActive((a) => (a - 1 + rows) % rows);
+      setActive((a) => (Math.min(a, rows - 1) - 1 + rows) % rows);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      go(active, e.ctrlKey || e.metaKey);
+      go(safeActive, e.ctrlKey || e.metaKey);
     }
   };
   return (
@@ -79,7 +84,7 @@ function QuickSearchBody({ close }: { close: () => void }) {
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-label={t('search.quick')}
-          aria-activedescendant={rows ? `${id}-${active}` : undefined}
+          aria-activedescendant={rows ? `${id}-${safeActive}` : undefined}
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -105,21 +110,21 @@ function QuickSearchBody({ close }: { close: () => void }) {
               key={it.page.id}
               id={`${id}-${i}`}
               role="option"
-              aria-selected={i === active}
-              onMouseEnter={() => setActive(i)}
+              aria-selected={i === safeActive}
+              onPointerMove={() => i !== safeActive && setActive(i)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => go(i, e.ctrlKey || e.metaKey)}
               className={cn(
                 'flex h-11 cursor-pointer items-center gap-3 rounded-sm px-3',
                 // 06 §5.7 = 메뉴 공통 선택 표시 (M3 검토 H2)
-                i === active && 'menu-selected',
+                i === safeActive && 'menu-selected',
               )}
             >
               <span
                 aria-hidden
                 className="inline-flex size-5 shrink-0 items-center justify-center text-tertiary"
               >
-                {it.page.icon?.type === 'emoji' ? it.page.icon.value : <FileText size={16} />}
+                <PageIconGlyph icon={it.page.icon} size={18} fallback={<FileText size={16} />} />
               </span>
               <span className="min-w-0 shrink truncate text-ui-body text-primary">
                 {dbPrefix(it.page) && <span className="text-secondary">{dbPrefix(it.page)}</span>}
@@ -131,7 +136,7 @@ function QuickSearchBody({ close }: { close: () => void }) {
               <span
                 className={cn(
                   'min-w-0 flex-1 truncate text-ui-caption',
-                  i === active ? 'text-secondary' : 'text-tertiary',
+                  i === safeActive ? 'text-secondary' : 'text-tertiary',
                 )}
               >
                 {pathText(it.path, it.page.teamspace)}
@@ -142,13 +147,13 @@ function QuickSearchBody({ close }: { close: () => void }) {
             <li
               id={`${id}-${items.length}`}
               role="option"
-              aria-selected={active === items.length}
-              onMouseEnter={() => setActive(items.length)}
+              aria-selected={safeActive === items.length}
+              onPointerMove={() => safeActive !== items.length && setActive(items.length)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => go(items.length, false)}
               className={cn(
                 'flex h-11 cursor-pointer items-center gap-3 rounded-sm px-3 text-ui-body text-secondary',
-                active === items.length && 'menu-selected',
+                safeActive === items.length && 'menu-selected',
               )}
             >
               <ArrowRight aria-hidden size={16} className="shrink-0" />

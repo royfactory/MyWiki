@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { createTeamspace, loginApi, uniq, type Session } from '../support/api';
 import { body, openFresh, stored, textOf } from '../support/editor';
 import { expect, test } from '../support/fixtures';
@@ -12,7 +13,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => s?.dispose());
 
-async function selectText(page: import('@playwright/test').Page, text: string) {
+async function selectText(page: Page, text: string) {
   await body(page).evaluate((el, t) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -31,7 +32,9 @@ async function selectText(page: import('@playwright/test').Page, text: string) {
 }
 
 test.describe('BLK-03 인라인 서식 · 선택 툴바', () => {
-  test('BLK-03 Ctrl+B/I/U/Shift+S/E 서식, 선택 툴바(전환·서식·링크·색·댓글), 링크는 http/https/mailto/내부만', async ({ page }) => {
+  test('BLK-03 Ctrl+B/I/U/Shift+S/E 서식, 선택 툴바(전환·서식·링크·색·댓글), 링크는 http/https/mailto/내부만', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `서식 ${uniq()}`);
     await page.keyboard.type('굵게 기울임 밑줄 취소 코드 링크 색깔');
     const ed = body(page);
@@ -50,12 +53,15 @@ test.describe('BLK-03 인라인 서식 · 선택 툴바', () => {
     const tb = page.getByRole('toolbar', { name: '서식' });
     await expect(tb).toBeVisible();
     await expect(tb.getByRole('combobox', { name: '블록 전환' })).toBeVisible();
-    for (const n of ['굵게', '기울임', '밑줄', '취소선', '인라인 코드', '링크', '색', '댓글']) await expect(tb.getByRole('button', { name: n }).first(), n).toBeVisible();
+    for (const n of ['굵게', '기울임', '밑줄', '취소선', '인라인 코드', '링크', '색', '댓글'])
+      await expect(tb.getByRole('button', { name: n }).first(), n).toBeVisible();
     await page.keyboard.press('Control+Shift+k');
     const input = page.getByPlaceholder('링크 주소 붙여넣기');
     await input.fill('javascript:alert(1)');
     await page.keyboard.press('Enter');
-    await expect(page.getByText('http, https, mailto 주소나 페이지 링크만 넣을 수 있습니다')).toBeVisible();
+    await expect(
+      page.getByText('http, https, mailto 주소나 페이지 링크만 넣을 수 있습니다'),
+    ).toBeVisible();
     await input.fill('https://www.sae-a.com');
     await page.keyboard.press('Enter');
     await expect(ed.locator('a[href="https://www.sae-a.com"]')).toHaveText('링크');
@@ -89,8 +95,16 @@ test.describe('BLK-06 · BLK-01 재확인', () => {
       getSelection()!.addRange(r);
     });
     await body(page).locator('p').filter({ hasText: '셋' }).hover();
-    await page.getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' }).dragTo(body(page).locator('p').filter({ hasText: '하나' }), { targetPosition: { x: 20, y: 2 } });
-    await expect.poll(async () => (await body(page).locator('p').allTextContents()).filter(Boolean).slice(0, 4)).toEqual(['셋', '넷', '하나', '둘']);
+    await page
+      .getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' })
+      .dragTo(body(page).locator('p').filter({ hasText: '하나' }), {
+        targetPosition: { x: 20, y: 2 },
+      });
+    await expect
+      .poll(async () =>
+        (await body(page).locator('p').allTextContents()).filter(Boolean).slice(0, 4),
+      )
+      .toEqual(['셋', '넷', '하나', '둘']);
     const order = (await body(page).locator('p').allTextContents()).filter(Boolean);
     expect(order.slice(0, 4)).toEqual(['셋', '넷', '하나', '둘']);
     await expect.poll(async () => textOf(await stored(s, p.id))).toBe('셋넷하나둘');
@@ -108,7 +122,9 @@ test.describe('BLK-06 · BLK-01 재확인', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+v');
     await expect(body(page).locator('h1')).toHaveCount(2);
-    await expect.poll(async () => (await stored(s, p.id)).content!.filter((n) => n.type === 'heading').length).toBe(2);
+    await expect
+      .poll(async () => (await stored(s, p.id)).content!.filter((n) => n.type === 'heading').length)
+      .toBe(2);
     const ids = (await stored(s, p.id)).content!.map((n) => n.attrs?.blockId).filter(Boolean);
     expect(new Set(ids).size).toBe(ids.length);
   });

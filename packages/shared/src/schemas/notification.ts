@@ -43,9 +43,10 @@ export const NotificationData = z.object({
   role: z.enum(['view', 'comment', 'edit', 'full']).optional(),
   /** review_due·review_expired: 만료 시각 */
   expiresAt: z.string().optional(),
-  /** job_done (IO-06): 가져오기·내보내기 작업 ID · 종류 · 결과 */
+  /** job_done (IO-06·DB-08): 가져오기·내보내기·큰 CSV 가져오기 작업 ID · 종류 · 결과 */
   jobId: z.uuid().optional(),
-  jobKind: z.enum(['import', 'export']).optional(),
+  /** csv_import: DB-08 1만 행 초과 CSV(worker `db.import_csv`). page = 만든·행을 더한 DB (QA3) */
+  jobKind: z.enum(['import', 'export', 'csv_import']).optional(),
   jobStatus: z.enum(['done', 'failed']).optional(),
 });
 export type NotificationData = z.infer<typeof NotificationData>;

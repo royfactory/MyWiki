@@ -7,7 +7,13 @@ export const body = (page: Page) => page.getByRole('textbox', { name: /본문$/ 
 export const saveStatus = (page: Page) => page.getByRole('banner', { name: '상단 바' });
 
 /** 새 페이지를 만들고 본문에 커서를 둔다(첫 화면의 "빈 페이지 시작 방법"은 첫 입력으로 사라진다) */
-export async function openFresh(page: Page, s: Session, handle: string, loc: Record<string, unknown>, title: string) {
+export async function openFresh(
+  page: Page,
+  s: Session,
+  handle: string,
+  loc: Record<string, unknown>,
+  title: string,
+) {
   const p = await createPage(s, loc, title);
   await loginUi(page, handle, `p/${p.id}`);
   await expect(body(page)).toHaveAttribute('contenteditable', 'true');
@@ -40,7 +46,12 @@ export async function ime(page: Page): Promise<CDPSession> {
   return page.context().newCDPSession(page);
 }
 export async function compose(cdp: CDPSession, steps: string[]) {
-  for (const t of steps) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+  for (const t of steps)
+    await cdp.send('Input.imeSetComposition', {
+      text: t,
+      selectionStart: t.length,
+      selectionEnd: t.length,
+    });
 }
 export async function commit(cdp: CDPSession, text: string) {
   await cdp.send('Input.insertText', { text });
@@ -48,8 +59,20 @@ export async function commit(cdp: CDPSession, text: string) {
 /** 조합 중에 키를 누른다(실제 IME처럼 keyCode 229) */
 export async function keyDuringComposition(cdp: CDPSession, key: 'Enter' | 'Tab' | 'Escape') {
   const code = { Enter: 13, Tab: 9, Escape: 27 }[key];
-  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: code });
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Process', code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: code });
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Process',
+    code: key,
+    windowsVirtualKeyCode: 229,
+    nativeVirtualKeyCode: code,
+  });
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Process',
+    code: key,
+    windowsVirtualKeyCode: 229,
+    nativeVirtualKeyCode: code,
+  });
 }
 
 /** 본문에 클립보드 붙여넣기 이벤트를 보낸다 */

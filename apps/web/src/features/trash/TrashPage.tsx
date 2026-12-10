@@ -10,6 +10,7 @@ import { avatarSrc } from '../../lib/basePath';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useDebounced } from '../sharing/SubjectSearch';
 import { fmtDateTime, fmtDate } from '../../lib/format';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 // VER-04 휴지통: 삭제한 묶음의 루트, 검색·삭제자·시각·영구 삭제 예정일, 복원·영구 삭제(확인)
 
@@ -116,7 +117,7 @@ export function TrashPage() {
                 aria-hidden
                 className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary"
               >
-                {it.icon?.type === 'emoji' ? it.icon.value : <FileText size={16} />}
+                <PageIconGlyph icon={it.icon} size={18} fallback={<FileText size={16} />} />
               </span>
               <div className="min-w-0 flex-1 basis-[calc(100%-36px)] sm:basis-0">
                 <Link

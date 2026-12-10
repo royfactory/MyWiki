@@ -78,7 +78,9 @@ export class VerificationsController {
     const { rows: d } = await this.db.execute<{
       content_json: JSONContent | null;
       content_hash: string | null;
-    }>(sql`SELECT content_json, content_hash FROM page_documents WHERE page_id = ${id}`);
+    }>(
+      sql`SELECT content_json, content_hash FROM page_documents WHERE workspace_id = ${ws} AND page_id = ${id}`,
+    );
     const blocks = blockHashes(d[0]?.content_json);
     const { result, events } = await this.publisher.run(async (tx, ev) => {
       await tx.execute(sql`
@@ -87,7 +89,9 @@ export class VerificationsController {
         ON CONFLICT (page_id) DO UPDATE SET verifier_id = EXCLUDED.verifier_id, verified_at = EXCLUDED.verified_at, expires_at = EXCLUDED.expires_at,
           content_hash_at_verify = EXCLUDED.content_hash_at_verify, modified_after = false, verified_blocks = EXCLUDED.verified_blocks,
           notified_14d_at = NULL, notified_due_at = NULL`);
-      await tx.execute(sql`UPDATE search_docs SET verified = true WHERE page_id = ${id}`);
+      await tx.execute(
+        sql`UPDATE search_docs SET verified = true WHERE workspace_id = ${ws} AND page_id = ${id}`,
+      );
       const v = await loadVerification(tx, this.users, ws, id);
       ev.emit(
         ws,
@@ -121,7 +125,9 @@ export class VerificationsController {
         sql`DELETE FROM page_verifications WHERE workspace_id = ${ws} AND page_id = ${id} RETURNING page_id`,
       );
       if (!rows.length) throw new DomainError('NOT_FOUND');
-      await tx.execute(sql`UPDATE search_docs SET verified = false WHERE page_id = ${id}`);
+      await tx.execute(
+        sql`UPDATE search_docs SET verified = false WHERE workspace_id = ${ws} AND page_id = ${id}`,
+      );
       ev.emit(
         ws,
         'verification.changed',

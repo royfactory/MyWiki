@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { packagingPlan } from '../../scripts/packaging-env.mjs';
 import { normalizeBasePath, redactUrl, resolveConfig } from './config.js';
 import { guardContents, type GuardedContents } from './contents-guard.js';
-import { createTranslator } from './i18n.js';
+import {
+  createTranslator,
+  parseStoredLanguage,
+  resolveShellLanguage,
+  serializeSettings,
+} from './i18n.js';
 import { drawAppIcon, drawOverlayBadge } from './icons.js';
 import {
   NotificationDedup,
@@ -11,6 +16,7 @@ import {
   badgeText,
   cascadeBounds,
   deepLinkFromArgv,
+  resetListenersOnDocumentChange,
   updatesEnabled,
 } from './lifecycle.js';
 import { buildMenuTemplate } from './menu.js';
@@ -220,6 +226,21 @@ describe('DESK-02·03 셸 로직', () => {
     l.reset(1);
     expect(l.has(1, 'deep-link')).toBe(false);
   });
+  it('DESK-02 구독은 문서가 실제로 바뀔 때(did-navigate)만 지운다 — 막힌 이동(did-start-navigation)은 아님', () => {
+    const l = new PushListeners();
+    const handlers: Record<string, (() => void)[]> = {};
+    const contents = {
+      id: 7,
+      on: (ev: string, fn: () => void) => {
+        (handlers[ev] ??= []).push(fn);
+      },
+    };
+    resetListenersOnDocumentChange(contents, l);
+    l.set(7, 'notification-click', true);
+    expect(handlers['did-start-navigation']).toBeUndefined();
+    handlers['did-navigate']!.forEach((f) => f());
+    expect(l.has(7, 'notification-click')).toBe(false);
+  });
   it('DESK-02 같은 알림은 창이 여럿이어도 한 번만', () => {
     const d = new NotificationDedup(1000);
     expect(d.admit('n:1', 0)).toBe(true);
@@ -291,6 +312,39 @@ describe('DESK-03 메뉴', () => {
       handlers,
     });
     expect(m[0]!.label).toBe('세아리브로');
+  });
+});
+
+describe('UX-02 셸 언어', () => {
+  it('웹이 알려 준 저장값 → OS 언어 순서', () => {
+    expect(resolveShellLanguage(null, 'ko-KR')).toBe('ko');
+    expect(resolveShellLanguage(null, 'en-US')).toBe('en');
+    expect(resolveShellLanguage(null, '')).toBe('ko');
+    expect(resolveShellLanguage('en', 'ko-KR')).toBe('en');
+    expect(resolveShellLanguage('ko', 'en-US')).toBe('ko');
+  });
+  it('settings.json: ko·en만 읽고, 깨진 값은 null', () => {
+    expect(parseStoredLanguage(serializeSettings('en'))).toBe('en');
+    for (const bad of [undefined, null, 'en', { language: 'ja' }, { language: 1 }, []])
+      expect(parseStoredLanguage(bad)).toBeNull();
+    expect(serializeSettings(null)).toEqual({ language: null });
+  });
+  it('영어 메뉴', () => {
+    const m = buildMenuTemplate({
+      platform: 'win32',
+      version: '0.1.0',
+      devTools: false,
+      t: createTranslator('en'),
+      handlers: {
+        newWindow: vi.fn(),
+        pageInNewWindow: vi.fn(),
+        back: vi.fn(),
+        forward: vi.fn(),
+        openInBrowser: vi.fn(),
+      },
+    });
+    expect(m.map((x) => x.label)).toEqual(['File', 'Edit', 'View', 'Window', 'Help']);
+    expect(createTranslator('en')('unload.leave')).toBe('Leave Anyway');
   });
 });
 

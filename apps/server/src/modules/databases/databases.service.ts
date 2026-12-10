@@ -28,7 +28,7 @@ import {
   type ViewConfig,
 } from '@libro/shared';
 import { sql } from 'drizzle-orm';
-import { generateKeyBetween } from 'fractional-indexing';
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { uuidv7 } from 'uuidv7';
 import type { Actor } from '../../common/auth/context.js';
 import { iso } from '../../common/db/time.js';
@@ -213,7 +213,9 @@ export class DatabasesService {
         this.processor.schemaVersion,
       );
       if (body.inlineIn)
-        await tx.execute(sql`UPDATE pages SET is_inline_db = true WHERE id = ${row.id}`);
+        await tx.execute(
+          sql`UPDATE pages SET is_inline_db = true WHERE workspace_id = ${ws} AND id = ${row.id}`,
+        );
       await tx.execute(sql`
         INSERT INTO db_properties (id, database_id, workspace_id, name, type, sort_key)
         VALUES (${titleProp}, ${row.id}, ${ws}, '이름', 'title', ${nextKey(null)})`);
@@ -442,7 +444,7 @@ export class DatabasesService {
     const e: EncodedValue | null = v === undefined ? null : encodeValue(p, v);
     if (!e) {
       await tx.execute(
-        sql`DELETE FROM db_values WHERE row_id = ${rowId} AND property_id = ${p.id}`,
+        sql`DELETE FROM db_values WHERE workspace_id = ${ws} AND row_id = ${rowId} AND property_id = ${p.id}`,
       );
       return null;
     }
@@ -468,7 +470,7 @@ export class DatabasesService {
         sql`UPDATE db_properties SET deleted_at = now() WHERE id = ${p.id} AND workspace_id = ${ws}`,
       );
       const { rows } = await tx.execute<{ row_id: string }>(
-        sql`SELECT row_id FROM db_values WHERE property_id = ${p.id}`,
+        sql`SELECT row_id FROM db_values WHERE workspace_id = ${ws} AND property_id = ${p.id}`,
       );
       await refreshDbText(
         tx,
@@ -509,10 +511,10 @@ export class DatabasesService {
     for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${p.name} (${i})`.slice(0, 100);
     const { events } = await this.publisher.run(async (tx, ev) => {
       await tx.execute(
-        sql`UPDATE db_properties SET deleted_at = NULL, name = ${name} WHERE id = ${p.id}`,
+        sql`UPDATE db_properties SET deleted_at = NULL, name = ${name} WHERE workspace_id = ${ws} AND id = ${p.id}`,
       );
       const { rows } = await tx.execute<{ row_id: string }>(
-        sql`SELECT row_id FROM db_values WHERE property_id = ${p.id}`,
+        sql`SELECT row_id FROM db_values WHERE workspace_id = ${ws} AND property_id = ${p.id}`,
       );
       await refreshDbText(
         tx,
@@ -537,7 +539,7 @@ export class DatabasesService {
     const p = await this.prop(a, dbId, pid);
     const to = { type, config: normalizeConfig(type, config ?? this.carryOptions(p, type)) };
     const { rows } = await this.db.execute<{ value: CellValue }>(
-      sql`SELECT value FROM db_values WHERE property_id = ${p.id}`,
+      sql`SELECT value FROM db_values WHERE workspace_id = ${a.workspaceId} AND property_id = ${p.id}`,
     );
     let kept = 0;
     for (const r of rows) if (this.convertable(p, to, r.value) !== null) kept++;
@@ -579,7 +581,9 @@ export class DatabasesService {
     assertOptions(cfg);
     const jobId = uuidv7();
     await this.publisher.run(async (tx, ev) => {
-      await tx.execute(sql`UPDATE db_properties SET converting = true WHERE id = ${p.id}`);
+      await tx.execute(
+        sql`UPDATE db_properties SET converting = true WHERE workspace_id = ${ws} AND id = ${p.id}`,
+      );
       await tx.execute(sql`
         INSERT INTO jobs (id, workspace_id, type, payload) VALUES (${jobId}, ${ws}, 'db.convert_property', ${JSON.stringify(
           {
@@ -615,10 +619,10 @@ export class DatabasesService {
     let cleared = 0;
     await this.publisher.run(async (tx, ev) => {
       const { rows } = await tx.execute<{ row_id: string; value: CellValue }>(
-        sql`SELECT row_id, value FROM db_values WHERE property_id = ${p.id}`,
+        sql`SELECT row_id, value FROM db_values WHERE workspace_id = ${ws} AND property_id = ${p.id}`,
       );
       await tx.execute(
-        sql`UPDATE db_properties SET type = ${job.type}, config = ${JSON.stringify(job.config)}::jsonb, converting = false WHERE id = ${p.id}`,
+        sql`UPDATE db_properties SET type = ${job.type}, config = ${JSON.stringify(job.config)}::jsonb, converting = false WHERE workspace_id = ${ws} AND id = ${p.id}`,
       );
       for (const r of rows) {
         const nv = this.convertable(p, to, r.value);
@@ -709,7 +713,7 @@ export class DatabasesService {
     await this.assertViewConfig(a, dbId, type, config);
     const { events } = await this.publisher.run(async (tx, ev) => {
       await tx.execute(sql`
-        UPDATE db_views SET name = ${body.name ?? v.name}, type = ${type}, config = ${JSON.stringify(config)}::jsonb WHERE id = ${v.id}`);
+        UPDATE db_views SET name = ${body.name ?? v.name}, type = ${type}, config = ${JSON.stringify(config)}::jsonb WHERE workspace_id = ${ws} AND id = ${v.id}`);
       const nv = (await loadViews(tx, ws, dbId)).find((x) => x.id === v.id)!;
       this.emitSchema(ev, ws, dbId, { views: [viewDto(nv)] });
     });
@@ -723,7 +727,7 @@ export class DatabasesService {
     if ((await loadViews(this.db, ws, dbId)).length <= 1)
       throw new DomainError('VALIDATION_FAILED', '마지막 보기는 지울 수 없습니다');
     const { events } = await this.publisher.run(async (tx, ev) => {
-      await tx.execute(sql`DELETE FROM db_views WHERE id = ${v.id}`);
+      await tx.execute(sql`DELETE FROM db_views WHERE workspace_id = ${ws} AND id = ${v.id}`);
       this.emitSchema(ev, ws, dbId, { deletedViewIds: [v.id] });
     });
     return { seq: events[0]!.seq };
@@ -740,7 +744,9 @@ export class DatabasesService {
       let key: string | null = null;
       for (const id of ids) {
         key = nextKey(key);
-        await tx.execute(sql`UPDATE db_views SET sort_key = ${key} WHERE id = ${id}`);
+        await tx.execute(
+          sql`UPDATE db_views SET sort_key = ${key} WHERE workspace_id = ${ws} AND id = ${id}`,
+        );
       }
       this.emitSchema(ev, ws, dbId, { viewOrder: ids });
     });
@@ -941,12 +947,13 @@ export class DatabasesService {
         teamspaceId: dbPage.teamspace_id,
         ownerUserId: dbPage.owner_user_id,
       };
-      const sortKey = await sortKeyFor(
-        tx,
-        ws,
-        placement,
-        view ? {} : { afterId: body.afterRowId, beforeId: body.beforeRowId },
-      );
+      // QA3 DB-03: 표 보기(그룹 없음)의 위·아래 삽입은 행 순서(pages.sort_key)로 자리를 잡는다.
+      // 보드·그룹 보기는 아래 placeInView(보기별 순서)가 자리를 정하고, 행 순서도 기준 행 옆으로 둔다.
+      // 보기에 정렬이 걸려 있으면 정렬이 이긴다(같은 값끼리만 기준 행 옆) — 03 DB-03
+      const sortKey = await sortKeyFor(tx, ws, placement, {
+        afterId: body.afterRowId,
+        beforeId: body.beforeRowId,
+      });
       const row = await this.insertRow(tx, ws, dbPage, {
         ...(body.id ? { id: body.id.toLowerCase() } : {}),
         title,
@@ -979,6 +986,7 @@ export class DatabasesService {
           body.groupKey ?? null,
           body.afterRowId ?? null,
           body.beforeRowId ?? null,
+          { a, dbId, view, props },
         );
       const [dto] = await loadRows(tx, ws, dbId, [row.id], props);
       ev.emit(
@@ -1002,6 +1010,55 @@ export class DatabasesService {
       );
   }
 
+  /**
+   * QA3 DB-04: 그룹(열) 안에 보기 순서 키가 없거나 다른 열 키가 남은 카드가 있으면, 지금 보이는 순서대로
+   * 그 열 전체에 키를 먼저 채운다 (같은 트랜잭션). 키 없는 카드는 NULLS LAST라 옮긴 카드 하나만 키를 가지면
+   * "아래로 옮기기"가 반영되지 않았다. 열마다 한 번만 일어난다
+   */
+  private async fillGroupOrder(
+    tx: DbOrTx,
+    ctx: { a: Actor; dbId: string; view: ViewRow; props: PropertyRow[] },
+    groupKey: string | null,
+    rowId: string,
+  ) {
+    const ws = ctx.a.workspaceId;
+    const c = compileView(
+      {
+        workspaceId: ws,
+        databaseId: ctx.dbId,
+        userId: ctx.a.userId,
+        timezone: 'Asia/Seoul',
+        props: new Map(ctx.props.map((p) => [p.id, p])),
+      },
+      viewConfig(ctx.view.config),
+      ctx.view.type,
+      ctx.view.id,
+    );
+    const g = groupKey ?? '';
+    const inGroup = c.groupExpr
+      ? groupKey === null
+        ? sql` AND ${c.groupExpr} IS NULL`
+        : sql` AND ${c.groupExpr} = ${groupKey}`
+      : sql``;
+    const { rows } = await tx.execute<{ id: string; gk: string | null; sk: string | null }>(sql`
+      SELECT r.id, o.group_key AS gk, o.sort_key AS sk FROM pages r ${c.joins}
+       WHERE r.workspace_id = ${ws} AND r.database_id = ${ctx.dbId} AND r.kind = 'row' AND r.deleted_at IS NULL
+         AND r.id <> ${rowId}${inGroup}
+       ORDER BY ${c.orderBy}`);
+    if (!rows.some((r) => r.sk === null || r.gk !== g)) return;
+    const keys = generateNKeysBetween(null, null, rows.length);
+    for (let i = 0; i < rows.length; i += 1000) {
+      const part = rows.slice(i, i + 1000);
+      await tx.execute(sql`
+        INSERT INTO db_view_row_orders (view_id, row_id, group_key, sort_key)
+        VALUES ${sql.join(
+          part.map((r, j) => sql`(${ctx.view.id}::uuid, ${r.id}::uuid, ${g}, ${keys[i + j]!})`),
+          sql`, `,
+        )}
+        ON CONFLICT (view_id, row_id) DO UPDATE SET group_key = EXCLUDED.group_key, sort_key = EXCLUDED.sort_key`);
+    }
+  }
+
   /** 보기별 수동 순서 (보드 카드·그룹 안 순서) */
   private async placeInView(
     tx: DbOrTx,
@@ -1010,7 +1067,9 @@ export class DatabasesService {
     groupKey: string | null,
     afterId: string | null,
     beforeId: string | null,
+    ctx?: { a: Actor; dbId: string; view: ViewRow; props: PropertyRow[] },
   ) {
+    if (ctx) await this.fillGroupOrder(tx, ctx, groupKey, rowId);
     const g = groupKey ?? '';
     const keyOf = async (id: string | null) => {
       if (!id) return null;
@@ -1103,7 +1162,7 @@ export class DatabasesService {
           sql`UPDATE pages SET title = ${title} WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(rowIds)})`,
         );
         await tx.execute(
-          sql`UPDATE search_docs SET title = ${title} WHERE page_id = ANY(${uuidArray(rowIds)})`,
+          sql`UPDATE search_docs SET title = ${title} WHERE workspace_id = ${ws} AND page_id = ANY(${uuidArray(rowIds)})`,
         );
       }
       const { rows: t } = await tx.execute<{ now: Date | string }>(sql`
@@ -1175,7 +1234,7 @@ export class DatabasesService {
            WHERE workspace_id = ${ws} AND (id = ${id} OR (${id} = ANY(ancestor_ids) AND deleted_at IS NULL))`);
       }
       await tx.execute(
-        sql`UPDATE search_docs SET deleted = true WHERE page_id = ANY(${uuidArray(live)})`,
+        sql`UPDATE search_docs SET deleted = true WHERE workspace_id = ${ws} AND page_id = ANY(${uuidArray(live)})`,
       );
       ev.emit(
         ws,
@@ -1210,7 +1269,7 @@ export class DatabasesService {
       if (gp && newValue !== undefined) {
         changes[gp.id] = (await this.writeValue(tx, ws, gp, r.id, newValue, a.userId)) ?? null;
         await tx.execute(
-          sql`UPDATE pages SET updated_at = now(), updated_by = ${a.userId} WHERE id = ${r.id}`,
+          sql`UPDATE pages SET updated_at = now(), updated_by = ${a.userId} WHERE workspace_id = ${ws} AND id = ${r.id}`,
         );
         await refreshDbText(tx, ws, [r.id]);
       }
@@ -1221,6 +1280,7 @@ export class DatabasesService {
         body.groupKey ?? null,
         body.afterRowId ?? null,
         body.beforeRowId ?? null,
+        { a, dbId, view: v, props },
       );
       ev.emit(
         ws,
@@ -1301,7 +1361,7 @@ export class DatabasesService {
     await this.db.transaction(async (tx) => {
       if (body.isDefault)
         await tx.execute(
-          sql`UPDATE db_row_templates SET is_default = false WHERE database_id = ${dbId}`,
+          sql`UPDATE db_row_templates SET is_default = false WHERE workspace_id = ${ws} AND database_id = ${dbId}`,
         );
       await tx.execute(sql`
         INSERT INTO db_row_templates (id, database_id, workspace_id, name, content_json, default_values, is_default, sort_key)
@@ -1322,12 +1382,12 @@ export class DatabasesService {
     await this.db.transaction(async (tx) => {
       if (body.isDefault)
         await tx.execute(
-          sql`UPDATE db_row_templates SET is_default = false WHERE database_id = ${dbId}`,
+          sql`UPDATE db_row_templates SET is_default = false WHERE workspace_id = ${a.workspaceId} AND database_id = ${dbId}`,
         );
       await tx.execute(sql`
         UPDATE db_row_templates SET name = ${body.name ?? cur.name}, content_json = ${JSON.stringify(content)}::jsonb,
                default_values = ${JSON.stringify(body.defaultValues ?? cur.defaultValues)}::jsonb, is_default = ${body.isDefault ?? cur.isDefault}
-         WHERE id = ${cur.id}`);
+         WHERE workspace_id = ${a.workspaceId} AND id = ${cur.id}`);
     });
     return (await this.templates(a, dbId)).find((t) => t.id === cur.id)!;
   }

@@ -258,6 +258,14 @@ export class Gateway {
         return true;
       }
       const current = await this.currentComments(conn.workspaceId, rows);
+      // QA2 B12: 이 묶음(최대 replayPage건)의 페이지 역할을 한 번에 판정해 캐시에 넣는다 (건마다 쿼리하지 않는다)
+      const unseen = [...new Set(rows.flatMap((r) => r.page_ids ?? []))].filter(
+        (id) => !cache.roles.has(id),
+      );
+      if (unseen.length) {
+        const roles = await this.o.perms.pageRoles(conn, unseen, cache.memo);
+        for (const [id, role] of roles) cache.roles.set(id, !!role);
+      }
       for (const r of rows) {
         patchComments(r.data, current);
         await this.deliver(

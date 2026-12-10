@@ -87,7 +87,7 @@ export function createJobRunner({ config, connections, logger }: RoleContext) {
       collab,
       convert,
       logger,
-      appUrl: `${config.LIBRO_WEB_ORIGIN}${config.LIBRO_BASE_PATH}`,
+      appUrl: config.publicAppUrl,
     },
   });
   const runner = new JobRunner({
@@ -118,7 +118,7 @@ export async function startWorker(ctx: RoleContext) {
           perms,
           mail,
           logger: ctx.logger,
-          appUrl: `${ctx.config.LIBRO_WEB_ORIGIN}${ctx.config.LIBRO_BASE_PATH}`,
+          appUrl: ctx.config.publicAppUrl,
         }),
     },
     // IO-06 내보내기 결과·가져오기 원본 24시간 정리 (매시)

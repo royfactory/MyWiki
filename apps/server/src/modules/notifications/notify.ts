@@ -17,6 +17,7 @@ import {
 } from '../../common/permission/permission.service.js';
 import type { Publisher } from '../../realtime/publisher/publisher.js';
 import type { UserRefs } from '../users/user-refs.js';
+import { PROVISIONAL } from '@libro/shared';
 
 // NOTI-01·02 알림 생성(worker)과 표시(API) 공용. 문구는 만들지 않는다(type + data, 웹이 i18n)
 
@@ -59,7 +60,7 @@ export async function toNotificationDtos(
     if (await perms.pageRole(viewer, p, memo)) visible.add(p);
     else if (await perms.roleIgnoringTrash(viewer, p)) {
       const { rows } = await db.execute(
-        sql`SELECT 1 FROM pages WHERE id = ${p} AND deleted_at IS NOT NULL`,
+        sql`SELECT 1 FROM pages WHERE workspace_id = ${ws} AND id = ${p} AND deleted_at IS NOT NULL`,
       );
       if (rows.length) trashed.add(p);
     }
@@ -171,7 +172,7 @@ export async function deliverNotifications(
           await tx.execute<NotificationRow>(sql`
             UPDATE notifications SET actor_ids = ${uuidArray(actors)}, data = ${JSON.stringify(it.data)}::jsonb,
                    thread_id = ${it.threadId ?? null}, comment_id = ${it.commentId ?? null}, updated_at = now(), emailed_at = NULL
-             WHERE id = ${existing[0].id} RETURNING *`)
+             WHERE workspace_id = ${workspaceId} AND id = ${existing[0].id} RETURNING *`)
         ).rows[0]!;
       } else {
         r = (
@@ -230,8 +231,8 @@ export async function firstMentionInSession(
 }
 
 /** M2 보안 M-1: 한 사람이 만들 수 있는 멘션 알림 수 (10분에 50개, 넘으면 조용히 버린다) */
-export const MENTION_NOTIFY_LIMIT = 50;
-const MENTION_NOTIFY_WINDOW_SEC = 600;
+export const MENTION_NOTIFY_LIMIT = PROVISIONAL.mentionNotifyLimit; // D-CMT01
+const MENTION_NOTIFY_WINDOW_SEC = PROVISIONAL.mentionNotifyWindowSec; // D-CMT01
 
 /** 멘션 알림 n개를 보내려 할 때 허용되는 개수 */
 export async function takeMentionBudget(redis: Redis, actorId: string, n: number): Promise<number> {

@@ -25,7 +25,7 @@ import { CurrentActor, Perm } from '../../common/auth/decorators.js';
 import type { Actor } from '../../common/auth/context.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS } from '../../common/infra/tokens.js';
-import { rateLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite } from '../../common/rate-limit/rate-limit.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
 import { AdminMembersService } from './admin-members.service.js';
@@ -39,7 +39,7 @@ export class AdminMembersController {
   ) {}
 
   private limit(a: Actor) {
-    return rateLimit(this.conn.redis, 'admin-write', a.userId, 120, 60);
+    return limitWrite(this.conn.redis, 'admin-write', a.userId);
   }
 
   @Perm('workspace.manage')

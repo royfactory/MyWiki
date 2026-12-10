@@ -43,6 +43,12 @@ export const CollabStatusMessage = z.discriminatedUnion('type', [
    * → "권한이 바뀌어 변경을 저장하지 못했습니다 · 내용 복사"
    */
   z.object({ type: z.literal('connected'), role: PageRole, readOnly: z.boolean() }),
+  /**
+   * COL-07 재평가 결과 볼 수 없음(권한 제거·휴지통). 서버는 이 메시지를 보낸 직후 연결을 닫는다(4403) →
+   * 로컬 변경을 병합하지 말고 복사 안내 + 접근 불가 화면. (QA2 C2: Hocuspocus 문서 단위 close는 코드를 싣지 않아
+   * 클라이언트가 4403을 못 받는 경우가 있어 상태 메시지로도 알린다)
+   */
+  z.object({ type: z.literal('forbidden') }),
 ]);
 export type CollabStatusMessage = z.infer<typeof CollabStatusMessage>;
 

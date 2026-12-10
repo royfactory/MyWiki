@@ -12,6 +12,7 @@ import {
   duplicateBlock,
   moveBlock,
 } from '../plugins/block-ops.js';
+import { canMoveTable, moveTableCommand, TABLE_MOVE_ANNOUNCE } from '../plugins/table-move.js';
 import { announce, keyLabel, MENU_ITEM, MENU_ITEM_ACTIVE } from '../announce.js';
 import { useEditorServices } from '../services.js';
 import { BLOCK_COLORS, COLOR_LABEL } from './colors.js';
@@ -157,6 +158,10 @@ export function BlockMenu({ editor, pos, anchor, onClose, onMoved }: BlockMenuPr
               .setTextSelection(pos + 3),
           ).run(),
         );
+      const tableCellAt = () => {
+        const head = editor.state.selection.head;
+        return head > pos && head < pos + block.node.nodeSize ? head : pos + 3;
+      };
       list.push(
         {
           key: 't-row',
@@ -182,6 +187,28 @@ export function BlockMenu({ editor, pos, anchor, onClose, onMoved }: BlockMenuPr
           label: t('menu.table.deleteColumn'),
           run: inTable((c) => c.deleteColumn()),
         },
+        // BLK-08 행·열 이동: 커서가 이 표 안이면 그 셀, 아니면 첫 셀 기준. 단축키 Ctrl/Cmd+Alt+방향키
+        ...(
+          [
+            ['up', 't-mru', 'menu.table.moveRowUp', '↑'],
+            ['down', 't-mrd', 'menu.table.moveRowDown', '↓'],
+            ['left', 't-mcl', 'menu.table.moveColumnLeft', '←'],
+            ['right', 't-mcr', 'menu.table.moveColumnRight', '→'],
+          ] as const
+        )
+          .filter(([dir]) => canMoveTable(editor.state, dir, tableCellAt()))
+          .map(([dir, key, label, arrow]) => ({
+            key,
+            group: t('block.table'),
+            label: t(label),
+            shortcut: keyLabel(`Ctrl+Alt+${arrow}`),
+            run: done(() => {
+              if (moveTableCommand(dir, tableCellAt())(editor.state, editor.view.dispatch)) {
+                editor.commands.focus();
+                announce(editor, t(`a11y.table.${TABLE_MOVE_ANNOUNCE[dir]}`));
+              }
+            }),
+          })),
         {
           key: 't-hrow',
           group: t('block.table'),

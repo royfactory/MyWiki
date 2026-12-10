@@ -547,6 +547,80 @@ describe('DB-06 행 페이지 속성 (행 하나 조회)', () => {
   });
 });
 
+describe('DB-06 새 행의 사람 이름 (QA3)', () => {
+  const P_PERSON = '0193b6a0-0000-7000-8000-0000000000e4';
+  const withPerson = () =>
+    database({
+      properties: [
+        ...database().properties,
+        {
+          id: P_PERSON,
+          name: '담당',
+          type: 'person',
+          config: {},
+          sortKey: 'a3',
+          converting: false,
+        },
+      ],
+    });
+  function PeekProps() {
+    const peek = usePeek((s) => s.peek);
+    return peek ? <RowProperties dbId={peek.dbId} rowId={peek.rowId} /> : null;
+  }
+  const run = (person: string, users: Record<string, unknown>) => {
+    dto = withPerson();
+    const c = mockFetch(async (url, init) => {
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      if (url.endsWith(`/databases/${DB}`)) return json(dto);
+      if (url.endsWith(`/databases/${DB}/query`)) return json(page(rows));
+      if (url.endsWith(`/databases/${DB}/rows`) && init.method === 'POST')
+        return json({ row: row(body.id, '', { [P_PERSON]: [person] }), seq: 6 }, 201);
+      if (url.includes(`/databases/${DB}/rows/`))
+        return json({
+          row: row(url.split('/rows/')[1]!, '', { [P_PERSON]: [person] }),
+          users,
+        });
+      if (url.endsWith('/row-templates')) return json({ items: [] });
+      return json({});
+    });
+    useDbPrefs.setState({ openMode: 'side' });
+    renderRoutes(
+      [
+        {
+          path: '/',
+          element: (
+            <>
+              <DatabaseView databaseId={DB} />
+              <PeekProps />
+            </>
+          ),
+        },
+      ],
+      '/',
+    );
+    return c;
+  };
+
+  it('DB-06 템플릿 사람 = $me로 만든 새 행: 옆 패널에 내 이름(알 수 없는 사용자 아님), 추가 조회 없음', async () => {
+    const c = run(ME.id, {});
+    await screen.findByText('회의록');
+    await userEvent.click(screen.getAllByRole('button', { name: '새로 만들기' })[0]!);
+    await waitFor(() => expect(usePeek.getState().peek).not.toBeNull());
+    expect(await screen.findAllByText(ME.name)).not.toHaveLength(0);
+    expect(screen.queryByText('알 수 없는 사용자')).not.toBeInTheDocument();
+    expect(c.some((x) => /\/rows\/[0-9a-f-]+$/.test(x.url))).toBe(false);
+  });
+
+  it('DB-06 모르는 사람이 들어간 새 행은 행 조회(users)로 이름을 채운다', async () => {
+    run(U2, { [U2]: { id: U2, name: '윤서연', avatarUrl: null } });
+    await screen.findByText('회의록');
+    await userEvent.click(screen.getAllByRole('button', { name: '새로 만들기' })[0]!);
+    await waitFor(() => expect(usePeek.getState().peek).not.toBeNull());
+    expect((await screen.findAllByText('윤서연')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByText('알 수 없는 사용자')).not.toBeInTheDocument());
+  });
+});
+
 describe('H5 Esc 규칙', () => {
   it('H5 편집기·목록 안 Esc나 이미 처리된 Esc는 패널을 닫지 않는다', () => {
     const pm = document.createElement('div');

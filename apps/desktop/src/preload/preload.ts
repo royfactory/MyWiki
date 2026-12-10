@@ -45,6 +45,7 @@ const bridge: LibroDesktopBridge = {
   showNotification: (a) => ipcRenderer.invoke(DESKTOP_IPC.showNotification, a),
   setBadge: (a) => ipcRenderer.invoke(DESKTOP_IPC.setBadge, a),
   openWindow: (a) => ipcRenderer.invoke(DESKTOP_IPC.openWindow, a),
+  setLanguage: (a) => ipcRenderer.invoke(DESKTOP_IPC.setLanguage, a),
   onNotificationClick: (cb) =>
     subscribe<DesktopPageTarget>('notification-click', DESKTOP_IPC.onNotificationClick, cb),
   onDeepLink: (cb) => subscribe<DesktopDeepLink>('deep-link', DESKTOP_IPC.onDeepLink, cb),

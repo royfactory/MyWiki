@@ -94,13 +94,13 @@ export function commentHandler(deps: NotifyDeps): JobHandler {
     const participants = (
       await deps.db.execute<{ uid: string }>(sql`
         SELECT DISTINCT author_id AS uid FROM comments
-         WHERE thread_id = ${c.thread_id} AND id <> ${c.id} AND author_id IS NOT NULL
-           AND created_at <= (SELECT created_at FROM comments WHERE id = ${c.id})
-        UNION SELECT created_by FROM comment_threads WHERE id = ${c.thread_id} AND created_by IS NOT NULL`)
+         WHERE workspace_id = ${ws} AND thread_id = ${c.thread_id} AND id <> ${c.id} AND author_id IS NOT NULL
+           AND created_at <= (SELECT created_at FROM comments WHERE workspace_id = ${ws} AND id = ${c.id})
+        UNION SELECT created_by FROM comment_threads WHERE workspace_id = ${ws} AND id = ${c.thread_id} AND created_by IS NOT NULL`)
     ).rows.map((r) => r.uid);
     const followers = (
       await deps.db.execute<{ user_id: string }>(
-        sql`SELECT user_id FROM page_followers WHERE page_id = ${c.page_id} AND NOT muted`,
+        sql`SELECT user_id FROM page_followers WHERE workspace_id = ${ws} AND page_id = ${c.page_id} AND NOT muted`,
       )
     ).rows.map((r) => r.user_id);
     const snippet = snippetOf(c.body_text);

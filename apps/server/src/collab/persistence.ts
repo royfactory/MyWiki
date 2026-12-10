@@ -278,7 +278,7 @@ export class DocumentStore {
         });
       // VRF-01 검증 후 블록의 30% 이상이 바뀌면 "검증 후 수정됨" (한 번만 켠다)
       const { rows: ver } = await tx.execute<{ verified_blocks: Record<string, string> }>(sql`
-        SELECT verified_blocks FROM page_verifications WHERE page_id = ${pageId} AND NOT modified_after FOR UPDATE`);
+        SELECT verified_blocks FROM page_verifications WHERE workspace_id = ${workspaceId} AND page_id = ${pageId} AND NOT modified_after FOR UPDATE`);
       if (
         ver[0] &&
         changeRatio(
@@ -287,7 +287,7 @@ export class DocumentStore {
         ) >= VERIFY_MODIFIED_RATIO
       ) {
         await tx.execute(
-          sql`UPDATE page_verifications SET modified_after = true WHERE page_id = ${pageId}`,
+          sql`UPDATE page_verifications SET modified_after = true WHERE workspace_id = ${workspaceId} AND page_id = ${pageId}`,
         );
         if (this.o.users)
           events.emit(
@@ -356,7 +356,9 @@ export async function replaceDerived(
   actorId: string | null | ((userId: string, blockId: string) => string | null),
   fileFilter?: FileFilter,
 ): Promise<{ newMentions: Array<{ userId: string; blockId: string }>; rejectedFiles: string[] }> {
-  await tx.execute(sql`DELETE FROM page_links WHERE source_page_id = ${pageId}`);
+  await tx.execute(
+    sql`DELETE FROM page_links WHERE workspace_id = ${ws} AND source_page_id = ${pageId}`,
+  );
   const targets = [...new Set(p.pageLinks.map((l) => l.targetPageId))].filter((t) => t !== pageId);
   if (targets.length) {
     const { rows } = await tx.execute<{ id: string }>(
@@ -371,7 +373,7 @@ export async function replaceDerived(
   // 사람 멘션: 워크스페이스 멤버만
   const existing = (
     await tx.execute<{ user_id: string; block_id: string }>(
-      sql`SELECT user_id, block_id FROM page_mentions WHERE page_id = ${pageId}`,
+      sql`SELECT user_id, block_id FROM page_mentions WHERE workspace_id = ${ws} AND page_id = ${pageId}`,
     )
   ).rows;
   const keyOf = (u: string, b: string) => `${u}\0${b}`;
@@ -380,7 +382,7 @@ export async function replaceDerived(
   for (const r of existing)
     if (!want.has(keyOf(r.user_id, r.block_id)))
       await tx.execute(
-        sql`DELETE FROM page_mentions WHERE page_id = ${pageId} AND user_id = ${r.user_id} AND block_id = ${r.block_id}`,
+        sql`DELETE FROM page_mentions WHERE workspace_id = ${ws} AND page_id = ${pageId} AND user_id = ${r.user_id} AND block_id = ${r.block_id}`,
       );
   const fresh = p.userMentions.filter((m) => !have.has(keyOf(m.userId, m.blockId)));
   const newMentions: Array<{ userId: string; blockId: string }> = [];
@@ -399,7 +401,7 @@ export async function replaceDerived(
   const before = new Set(
     (
       await tx.execute<{ file_id: string }>(
-        sql`SELECT file_id FROM page_attachments WHERE page_id = ${pageId}`,
+        sql`SELECT file_id FROM page_attachments WHERE workspace_id = ${ws} AND page_id = ${pageId}`,
       )
     ).rows.map((r) => r.file_id),
   );
@@ -407,13 +409,17 @@ export async function replaceDerived(
   const allowed = fileFilter ? await fileFilter(freshFiles) : new Set(freshFiles);
   const rejectedFiles = freshFiles.filter((f) => !allowed.has(f));
   const keep = p.fileIds.filter((f) => before.has(f) || allowed.has(f));
-  await tx.execute(sql`DELETE FROM page_attachments WHERE page_id = ${pageId}`);
+  await tx.execute(
+    sql`DELETE FROM page_attachments WHERE workspace_id = ${ws} AND page_id = ${pageId}`,
+  );
   if (keep.length)
     await tx.execute(sql`
       INSERT INTO page_attachments (page_id, file_id, workspace_id)
       SELECT ${pageId}, f.id, ${ws} FROM files f WHERE f.workspace_id = ${ws} AND f.id = ANY(${uuidArray(keep)})
       ON CONFLICT DO NOTHING`);
-  await tx.execute(sql`DELETE FROM page_headings WHERE page_id = ${pageId}`);
+  await tx.execute(
+    sql`DELETE FROM page_headings WHERE workspace_id = ${ws} AND page_id = ${pageId}`,
+  );
   for (const [i, h] of p.headings.entries())
     await tx.execute(sql`INSERT INTO page_headings (page_id, block_id, workspace_id, level, text, ord)
       VALUES (${pageId}, ${h.blockId}, ${ws}, ${Math.min(3, Math.max(1, h.level))}, ${h.text}, ${i})`);

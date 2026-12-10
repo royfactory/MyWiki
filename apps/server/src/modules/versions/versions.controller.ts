@@ -23,6 +23,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { CurrentActor, Perm } from '../../common/auth/decorators.js';
+import { audit } from '../../common/audit.js';
 import type { Actor } from '../../common/auth/context.js';
 import { iso } from '../../common/db/time.js';
 import { DomainError } from '../../common/errors/domain-error.js';
@@ -131,7 +132,7 @@ export class VersionsController {
     let newer: JSONContent;
     if (q.against === 'current') {
       const { rows } = await this.db.execute<{ content_json: JSONContent }>(
-        sql`SELECT content_json FROM page_documents WHERE page_id = ${v.page_id}`,
+        sql`SELECT content_json FROM page_documents WHERE workspace_id = ${a.workspaceId} AND page_id = ${v.page_id}`,
       );
       newer = rows[0]?.content_json ?? { type: 'doc', content: [] };
     } else {
@@ -173,6 +174,15 @@ export class VersionsController {
       actorId: a.userId,
       reason: 'restore',
       versionId: v.id,
+    });
+    // VRF-01 활동 기록: 본문은 collab이 한 트랜잭션으로 바꾸므로 성공한 뒤 남긴다 (실패하면 기록하지 않는다)
+    await audit(this.db, {
+      workspaceId: a.workspaceId,
+      actorId: a.userId,
+      action: 'page.version_restored',
+      targetType: 'page',
+      targetId: v.page_id,
+      data: { versionId: v.id, snapshotId },
     });
     return respond(RestoreVersionResponse, { docVersion: r.docVersion, snapshotId });
   }

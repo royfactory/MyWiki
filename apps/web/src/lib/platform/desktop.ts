@@ -56,6 +56,21 @@ export function desktopNotificationArgs(
   };
 }
 
+/**
+ * OS 알림으로 띄운 알림(id·페이지·스레드). 클릭 이벤트에는 알림 id가 없다 → 알림함을 연 적이 없어도
+ * (목록 캐시가 비어도) 눌린 알림을 읽음 처리할 수 있게 기억해 둔다 (QA3 DESK-02)
+ */
+const notified = new Map<string, { pageId: string | null; threadId: string | null }>();
+const NOTIFIED_MAX = 200;
+
+/** 이 페이지·스레드로 띄운 OS 알림의 id */
+export function notifiedIdsFor(t: { pageId: string; threadId?: string | null }): string[] {
+  return [...notified]
+    .filter(([, v]) => v.pageId === t.pageId && (v.threadId ?? null) === (t.threadId ?? null))
+    .map(([id]) => id);
+}
+export const forgetNotified = (ids: string[]) => ids.forEach((id) => notified.delete(id));
+
 /** NOTI-04 알림함 새 알림을 OS 알림으로 (데스크톱에서만). 실패해도 화면에는 영향이 없다 */
 export function notifyDesktop(
   n: NotificationDto,
@@ -66,6 +81,9 @@ export function notifyDesktop(
   if (!d || n.readAt) return;
   if (now - Date.parse(n.updatedAt) > DESKTOP_NOTIFY_MAX_AGE_MS) return;
   const focused = typeof document !== 'undefined' && document.hasFocus();
+  notified.delete(n.id);
+  notified.set(n.id, { pageId: n.pageId, threadId: n.threadId });
+  if (notified.size > NOTIFIED_MAX) notified.delete(notified.keys().next().value!);
   void d.showNotification(desktopNotificationArgs(n, text, focused)).catch(() => {});
 }
 
@@ -76,6 +94,15 @@ export function openPageInNewWindow(pageId: string): void {
   const d = desktopBridge();
   if (d) void d.openWindow({ target: { pageId } }).catch(() => {});
   else window.open(appPath(`/p/${pageId}`), '_blank', 'noopener');
+}
+
+/**
+ * UX-02 셸 메뉴·대화상자를 지금 화면 언어로. 언어를 바꾸면 웹이 다시 불러오므로 앱을 시작할 때 한 번 보내면 된다.
+ * setLanguage가 없는 이전 셸이면 부르지 않는다(OS 언어 유지)
+ */
+export function syncDesktopLanguage(language: 'ko' | 'en'): void {
+  const d = desktopBridge();
+  if (d?.setLanguage) void d.setLanguage({ language }).catch(() => {});
 }
 
 /** DESK-03 "데스크톱 앱에서 열기" 링크 (`saealibro://p/<id>`) */

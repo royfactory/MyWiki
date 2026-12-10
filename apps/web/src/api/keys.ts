@@ -10,6 +10,7 @@ export const qk = {
   page: (id: string) => ['page', id] as const,
   pageAll: ['page'] as const,
   pageInfo: (id: string) => ['page-info', id] as const,
+  pageActivity: (id: string) => ['page-activity', id] as const,
   pageRef: (id: string) => ['page-ref', id] as const,
   pageRefAll: ['page-ref'] as const,
   favorites: ['favorites'] as const,

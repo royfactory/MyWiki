@@ -31,6 +31,8 @@ interface ListedPage extends Record<string, unknown> {
   kind: PageKind;
   depth: number;
   sort_key: string;
+  /** UX-07 페이지 글꼴 (PDF도 화면과 같게) */
+  font?: string;
 }
 
 export interface ExportResult {
@@ -86,7 +88,7 @@ export async function listExportPages(
 ): Promise<ListedPage[]> {
   const ws = actor.workspaceId;
   const { rows } = await d.db.execute<ListedPage>(sql`
-    SELECT id, parent_id, title, kind, depth, sort_key FROM pages
+    SELECT id, parent_id, title, kind, depth, sort_key, font FROM pages
      WHERE workspace_id = ${ws} AND deleted_at IS NULL AND kind <> 'row' AND NOT is_inline_db
        AND (id = ${rootId} ${includeChildren ? sql`OR ancestor_ids @> ${uuidArray([rootId])}` : sql``})
      ORDER BY depth, sort_key COLLATE "C", id`);
@@ -351,6 +353,7 @@ export async function exportPdf(
       }
     sections.push({
       title: p.title || L.untitled,
+      font: p.font === 'serif' || p.font === 'mono' ? p.font : 'default',
       html: renderPrintHtml(page.content_json, {
         lang,
         labels: L,

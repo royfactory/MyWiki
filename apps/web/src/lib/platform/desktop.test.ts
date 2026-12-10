@@ -8,6 +8,7 @@ import {
   notificationTarget,
   notifyDesktop,
   openPageInNewWindow,
+  syncDesktopLanguage,
 } from './desktop';
 
 const P = '0193a1b2-0000-7000-8000-000000000001';
@@ -21,6 +22,7 @@ function fakeBridge(): LibroDesktopBridge & { [k: string]: unknown } {
     showNotification: vi.fn().mockResolvedValue(undefined),
     setBadge: vi.fn().mockResolvedValue(undefined),
     openWindow: vi.fn().mockResolvedValue(undefined),
+    setLanguage: vi.fn().mockResolvedValue(undefined),
     onNotificationClick: vi.fn(() => () => {}),
     onDeepLink: vi.fn(() => () => {}),
   };
@@ -97,5 +99,16 @@ describe('NOTI-04 DESK-02·03 데스크톱 연동', () => {
       'noopener',
     );
     open.mockRestore();
+  });
+  it('UX-02 셸 언어: 있으면 보내고, 이전 셸(setLanguage 없음)·브라우저는 건너뛴다', () => {
+    expect(() => syncDesktopLanguage('en')).not.toThrow();
+    const d = fakeBridge();
+    window.libroDesktop = d;
+    syncDesktopLanguage('en');
+    expect(d.setLanguage).toHaveBeenCalledWith({ language: 'en' });
+    const old = fakeBridge();
+    delete (old as { setLanguage?: unknown }).setLanguage;
+    window.libroDesktop = old;
+    expect(() => syncDesktopLanguage('ko')).not.toThrow();
   });
 });

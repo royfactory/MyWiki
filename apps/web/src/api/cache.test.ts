@@ -131,3 +131,29 @@ describe('트리 캐시 · 이벤트 반영 (멱등)', () => {
     expect(qc.getQueryData(qk.favorites)).toEqual(before);
   });
 });
+
+describe('PAGE-02 제목 변경 → 열린 하위 페이지 이동 경로 (QA4 P2)', () => {
+  it('PAGE-02 부모 page.updated(title)는 그 부모를 이동 경로에 가진 열린 페이지의 breadcrumb도 바꾼다(두 번 받아도 같다)', () => {
+    const qc = new QueryClient();
+    const parent = id(901);
+    const child = id(902);
+    const crumb = (title: string) => ({
+      root: { type: 'teamspace', id: TS, name: '팀', icon: null },
+      items: [
+        { hidden: false, id: parent, title, icon: null, kind: 'page' },
+        { hidden: false, id: child, title: '자식', icon: null, kind: 'page' },
+      ],
+    });
+    qc.setQueryData(qk.page(child), { id: child, title: '자식', breadcrumb: crumb('옛 부모') });
+    qc.setQueryData(qk.pageInfo(child), { id: child });
+    const e = ev('page.updated', { pageId: parent, changes: { title: '새 부모' } });
+    applyEvent(qc, e);
+    applyEvent(qc, e);
+    const p = qc.getQueryData<{ title: string; breadcrumb: ReturnType<typeof crumb> }>(
+      qk.page(child),
+    )!;
+    expect(p.breadcrumb.items.map((i) => i.title)).toEqual(['새 부모', '자식']);
+    expect(p.title).toBe('자식');
+    expect(qc.getQueryData(qk.pageInfo(child))).toEqual({ id: child });
+  });
+});

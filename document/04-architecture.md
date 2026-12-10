@@ -1,7 +1,8 @@
 # 시스템 아키텍처 및 API 설계 (MVP) · 세아리브로
 
 > 기준 문서: [02-mvp-scope.md](./02-mvp-scope.md), [03-requirements.md](./03-requirements.md)
-> 작성일: 2026-12-10 · 상태: **초안 (v0.1)**
+> 작성일: 2026-12-10 · 상태: **구현 반영 (v1.0)**
+> 이 장에서 알 수 있는 것: 서비스 4역할(api·gateway·collab·worker)과 공동 편집·권한·검색 흐름, REST 경로(§9.2)와 이벤트(§10.3), 포트(§11.1), 결정 기록(ADR, §14). 기반~M5·관리·안정화 구현과 코드 대조를 마쳤다(2026-12-10 점검).
 > 테이블 정의는 [05-erd.md](./05-erd.md)에서 다룬다. 여기에는 구조를 이해하는 데 필요한 만큼만 적는다.
 
 > 📝 **보정**(2026-12-10, M2): 댓글 anchor 검증 규칙·본문 작은 스키마, 알림 생성·묶음·표시 권한·팔로우·이메일 규칙(§8.5·§8.6), `GET /notifications/unread-count`, comment·notification 이벤트 데이터, collab 인증 실패 사유·`connected` 메시지.
@@ -196,17 +197,21 @@ Client                              Collab (Hocuspocus)                     DB /
 - **티켓**: 클라이언트는 `POST /api/v1/collab/tickets {pageId}`로 60초짜리 1회용 티켓을 받아 연결한다(쿠키를 WebSocket 교차 출처로 보내지 않기 위해, 세아위브 방식).
 - 문서 이름은 `page:<pageId>` 하나. 탭당 최대 10개 문서 연결은 Hocuspocus의 멀티플렉싱(같은 WebSocket에 여러 문서)으로 묶는다.
 - **읽기 전용**: `connection.readOnly = true`면 Hocuspocus가 클라이언트 업데이트를 적용하지 않는다. 읽기 전용 연결에서 업데이트가 오면 로그를 남기고 연결을 끊는다(COL-01).
+- **쓰기 메시지 관문(QA2 C1, COL-03)**: `beforeHandleMessage`가 메시지 종류를 읽어 문서를 바꾸는 것(Sync·SyncReply의 step2·update)만 거른다. ① 연결의 마지막 판정 이후 그 워크스페이스에 권한 신호(`libro:collab:perm`)가 왔으면(인스턴스 안 신호 번호 `permSeq`로 비교 — 인증 판정 중이거나 문서 등록 전이라 재평가가 그 연결을 못 본 경우 포함) 적용 전에 다시 판정한다. 볼 수 없으면 버리고 4403, ② 읽기 전용의 update는 버리고 4409. 읽기 전용의 step2(재연결 때 오프라인 변경을 싣고 오는 정상 메시지)는 Hocuspocus 4.10이 적용하지 않고 `SyncStatus(false)`만 돌려준다(소스 `MessageReceiver.readSyncMessage` 확인, `onAuthenticate`의 `connectionConfig.readOnly`는 대기열을 비우기 전에 연결에 들어간다) — 끊지 않고 클라이언트는 `connected {readOnly:true}`로 복사 안내를 띄운다. 연결이 등록된 직후(`connected`)에도 신호가 그 사이 왔으면 다시 판정한다.
 - **상한**: 사용자당 공동 편집 연결 50개(ADM-05, **모든 인스턴스 합계** — Redis ZSET `collab:conns:{user}`, 멤버 `{인스턴스}:{socketId}:{문서}`·점수=만료, 30초마다 연장·90초 TTL. Redis 오류면 인스턴스 기준). 10MB를 넘는 문서는 크기를 늘리는 업데이트를 적용 전에 재 보고 거부한다(`doc.too_large` 상태 메시지 + 연결 종료, COL-06).
 - 티켓은 1회용이므로 provider `token`은 함수로 넘겨 재연결마다 새 티켓을 받는다.
+- **종료 코드 전달(QA2 C2)**: Hocuspocus의 문서 단위 `close()`는 사유 문자열만 보내고 코드를 싣지 않는다(provider는 1000으로 받는다). 서버는 종료 전에 상태 메시지(볼 수 없음이면 `{type:'forbidden'}`, 크기 초과면 `doc.too_large`)를 보내고, 같은 소켓에 다른 문서가 없으면 소켓 자체를 그 코드(4401·4403·4409·4413)로 닫는다(웹은 문서마다 소켓 하나).
 - COL-03: 인증 실패 사유(`COLLAB_AUTH_FAILURE`)는 `forbidden`(볼 수 없음·휴지통 → 로컬 변경을 병합하지 말고 복사 안내), `unauthorized`(티켓·세션), `too-many-connections`. 연결 직후 서버가 상태 메시지 `{type:'connected', role, readOnly}`를 보낸다 — readOnly면 오프라인 중 쌓인 로컬 변경은 병합되지 않는다.
 - awareness의 `user.id`·`user.name`은 서버가 연결 사용자 값으로 덮어쓴다(다른 사람인 척 커서 위조 방지). 연결마다 awareness clientID는 처음 쓴 하나만 받고 다른 clientID의 상태·삭제는 버린다. 읽기 전용 연결(보기 권한자, COL-02)의 awareness는 `user`만 남기고 커서·선택은 버린 채 전달한다(프레즌스에 표시, 커서 없음). 세션 만료·폐기는 신호 외에 60초마다 다시 확인한다.
 - 저장 시 새로 생긴 첨부(`fileId`)는 마지막 저장 이후 편집한 모든 사용자가 그 파일을 볼 수 있을 때만 `page_attachments`에 연결한다(첨부 페이지 또는 처음 올린 페이지 read). 서버가 만든 내용(내부 명령·복제·템플릿)은 원본 기준으로 허용. 연결되지 않은 파일은 URL 발급이 404
 
 ### 6.2 권한 재평가 (COL-07, RT-07)
 - API가 권한에 영향을 주는 변경(부여, 상속 끊기, 이동, 팀스페이스 멤버, 그룹 멤버, 비활성화, 휴지통, 잠금)을 커밋하면 `perm.changed` 내부 이벤트를 Redis 채널 `libro:collab:perm`에 `{workspaceId, pageIds | scope}`로 발행한다.
-- 각 Collab 인스턴스는 그 범위에 열린 연결의 권한을 다시 계산해 ① 그대로 ② 읽기 전용 전환(`readOnly` 변경 + 상태 메시지 `{type:'perm', role}`) ③ 연결 종료(close code 4403)를 한다. 목표 5초 이내.
+- 각 Collab 인스턴스는 그 범위에 열린 연결의 권한을 다시 계산해(연결마다 병렬, 같은 연결의 동시 판정은 하나로 묶고 판정 중 새 신호가 오면 한 번 더) ① 그대로 ② 읽기 전용 전환(`readOnly` 변경 + 상태 메시지 `{type:'perm', role}`) ③ 볼 수 없음이면 상태 메시지 `{type:'forbidden'}` + 연결 종료(close code 4403, 소켓까지 — §6.1 종료 코드 전달)를 한다. 목표 5초 이내(통합 테스트: 비공개·공개(비멤버 접근 없음) 팀스페이스 멤버 제거, 그룹 경유, 직접 부여 삭제, 상속 끊기 후 복사된 부여 삭제, 휴지통 — 모두 5초 안에 4403).
 - 범위가 넓은 변경(팀스페이스 기본 권한, 그룹 멤버)은 해당 워크스페이스의 열린 연결 전체를 재평가한다(권한 캐시로 빠르게).
 - 세션 만료·로그아웃은 `session.revoked`로 같은 경로를 탄다.
+
+> 📝 **보정**(2026-12-10, QA 2차 C1·C2): 볼 수 없게 된 연결을 문서 단위로만 닫아 코드 4403이 클라이언트에 가지 않았고(웹은 30초 heartbeat 뒤에야 끊김을 알아 33초), 재평가가 연결 등록 전·판정 중에 온 신호를 놓칠 수 있었다. 이유: Hocuspocus 문서 단위 close의 동작. → `forbidden` 상태 메시지 + 소켓 종료, 쓰기 메시지 관문(§6.1)으로 바꿨다.
 
 ### 6.3 저장과 파생 추출
 1. `onStoreDocument`: Y.Doc → `encodeStateAsUpdate`(GC 후) → 크기 확인(5MB 경고, 10MB 초과는 COL-06에 따라 거부 — 저장은 하되 클라이언트에 `doc.too_large` 상태 메시지, 이후 크기를 늘리는 업데이트는 `beforeHandleMessage`에서 거부)
@@ -302,7 +307,7 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 - 상속 끄기(PERM-03): 현재 유효 부여(상위 부여, 팀스페이스 멤버 기본 → `teamspace` 대상, 공개 비멤버 기본 → `workspace` 대상, 개인 공간 주인)를 대상별 최댓값으로 `copied_from_inherit=true` 직접 부여로 복사하고 끈 사람의 full을 더한다. 팀스페이스 소유자는 규칙 4로 유지되므로 복사하지 않는다. 다시 켜면 직접 부여는 남고 상위 부여가 더해진다 — `GET /pages/:id/inherit-preview?inherit=`이 늘어나는·줄어드는 사람 수를 미리 준다.
 - 공유(PERM-02·04)는 full만(`page.share`), 자기 역할보다 높은 역할은 줄 수 없다(`ROLE_ABOVE_OWN`). 사용자에게 처음 부여하면 `shared` 알림.
 - 접근 요청(PERM-05)은 페이지가 있든 없든·이미 볼 수 있든 같은 202. 같은 사람·페이지는 24시간에 한 번(Redis). 받는 사람: 그 페이지 full 보유자, 없으면 팀스페이스 소유자.
-- 감사 로그(ADM-04): `page.grant_added|grant_changed|grant_removed|inherit_changed`, `access_request.approved|denied`, `group.*`, `page.verified|unverified`, `page.purged`.
+- 감사 로그(ADM-04): `page.grant_added|grant_changed|grant_removed|inherit_changed`, `access_request.approved|denied`, `group.*`, `page.verified|unverified`, `page.purged`. 페이지 활동 기록(VRF-01)용으로 `page.locked|unlocked`, `page.moved`(같은 팀스페이스 안, 넘으면 `page.moved_across`), `page.trashed|restored`는 그 변경과 같은 트랜잭션에, `page.version_restored`는 collab 명령이 성공한 뒤 남긴다.
 
 ---
 
@@ -324,6 +329,9 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 3. 동시에 collab 티켓 → WSS 연결 → IndexedDB 로컬 상태 + 서버 sync → Yjs 바인딩으로 전환
 ```
 - 첫 화면은 REST 한 번으로 그리고, 공동 편집 연결은 뒤에서 붙는다. 재방문은 IndexedDB가 있어 더 빠르다.
+- 응답 압축(QA3): API는 1KB 이상 JSON 응답을 `Accept-Encoding`에 따라 br(품질 4)·gzip(6)으로 압축한다(`common/infra/compress.ts`, onSend, `Vary: Accept-Encoding`). 인증 경로(`/auth/`)·바이너리·스트림은 그대로. 300블록 페이지 `GET /pages/:id`: 원본 69.7KB → gzip 3.3KB·br 2.6KB(통합 테스트, 압축 포함 18~23ms). 5280 프록시(`serve-proxied.mjs`)는 헤더·바이트를 그대로 넘겨 압축이 유지된다. 운영 리버스 프록시가 다시 압축하면 이중 압축이 되지 않게 `Content-Encoding`이 있는 응답은 건너뛰게 설정한다.
+- 정적 자산(QA3 후속): `pnpm proxied` 빌드 때 1KB 이상 글자 파일(js·css·html·json·svg 등, 소스맵 제외)마다 `.br`·`.gz`를 미리 만들고(`apps/web/scripts/precompress.mjs`), 5280 `serve-proxied.mjs`가 `Accept-Encoding`을 보고 골라 보낸다.
+- 새로 고침 첫 화면(QA3 첫 블록 p95 2.25초 후속, `apps/web/src/lib/firstScreen.ts`): `index.html`의 `public/boot-fetch.js`가 앱 번들(약 1MB)을 받기 전에 refresh와 `/p/:id`의 `GET /pages/:id`를 먼저 시작하고, 앱은 그 결과를 한 번만 가져다 쓴다(실패하면 평소처럼 직접 요청, CSP `script-src 'self'`라 인라인 대신 파일). 그 밖에 앱을 불러오자마자 페이지 화면 청크(편집기 포함)를 받기 시작하고, `/p/:id`로 들어왔으면 refresh 직후 `GET /pages/:id`(알려진 DB면 DB·첫 쪽도)를 bootstrap과 동시에 받는다.
 
 ### 8.3 페이지 트리 (PAGE-03, 04)
 - `GET /teamspaces/:id/tree?parentId=` → 자식 200개(권한 필터 §7.3), 각 항목에 `hasChildren`(볼 수 있는 자식 존재 여부).
@@ -353,7 +361,7 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 - 문서 멘션의 행위자: collab이 연결마다 보낸 Yjs 업데이트의 clientID를 그 사용자로 기억하고, 멘션 노드를 만든 clientID의 사용자를 행위자로 쓴다(모르면 편집자가 한 명일 때만 그 사람, 아니면 행위자 없음). `pages.updated_by`는 이번 저장 사이 실제 편집한 사람 중 마지막, 제목 저장은 제목을 바꾼 연결의 사용자. collab은 저장·불러오기 때 페이지 멘션 label을 비우고 사람 멘션 label을 실제 이름으로 Y.Doc에 다시 쓴다.
 - 팔로우(NOTI-02): 만들기·편집(collab 저장)·댓글·멘션 때 자동, `DELETE /pages/:id/follow`는 `muted=true`로 남겨 다시 자동 팔로우되지 않게.
 - 보여 줄 때(`GET /notifications`) 권한을 다시 본다: 볼 수 없으면 `accessible:false`, 제목·요약·스레드 ID를 뺀다.
-- 이메일: worker cron(1분)이 "10분 이상 안 읽음 + 이메일 미발송" 알림을 사용자별로 모아 30분 묶음 창이 지났으면 한 통으로 보낸다. 보내기 직전 권한을 다시 확인한다. 텍스트 메일만(받는 사람 언어 ko/en, 제목·요약 200자, 앱 링크 `{LIBRO_WEB_ORIGIN}{base}p/<id>`), 사용자 입력 문자열은 길이 제한·링크화 방지(`://`·`www.`·도메인·IP·비ASCII 문자 사이 점과 전각·이데오그래픽 점(。．｡)을 끊는다). 보내기 직전 지워진 댓글의 알림은 뺀다. 대상 종류: 멘션·답글·접근 요청·검토 기한. 설정 `GET/PUT /me/notification-settings {email: off|mentions|all}`(`users.preferences.notifications.email`, 없으면 워크스페이스 `emailDefault`). 허용 도메인 밖·끄기·권한 없음은 다시 시도하지 않게 `emailed_at`만 찍는다.
+- 이메일: worker cron(1분)이 "10분 이상 안 읽음 + 이메일 미발송" 알림을 사용자별로 모아 30분 묶음 창이 지났으면 한 통으로 보낸다. 보내기 직전 권한을 다시 확인한다. 텍스트 메일만(받는 사람 언어 ko/en, 제목·요약 200자, 앱 링크 `{publicAppUrl}p/<id>` — `LIBRO_PUBLIC_APP_URL`(전체 URL, 운영 필수), 없으면 `LIBRO_WEB_ORIGIN` + (`LIBRO_PROXIED_BASE_PATH` ?? `LIBRO_BASE_PATH`). worker에는 요청 문맥이 없어 설정값으로 정한다(QA2 N2). 내보내기의 내보내지 않은 페이지 링크도 같은 값), 사용자 입력 문자열은 길이 제한·링크화 방지(`://`·`www.`·도메인·IP·비ASCII 문자 사이 점과 전각·이데오그래픽 점(。．｡)을 끊는다). 보내기 직전 지워진 댓글의 알림은 뺀다. 대상 종류: 멘션·답글·접근 요청·검토 기한. 설정 `GET/PUT /me/notification-settings {email: off|mentions|all}`(`users.preferences.notifications.email`, 없으면 워크스페이스 `emailDefault`). 허용 도메인 밖·끄기·권한 없음은 다시 시도하지 않게 `emailed_at`만 찍는다.
 
 ### 8.7 데이터베이스 (DB, ADR-07)
 - DB = `pages(kind=database)` + `db_properties` + `db_views`. 행 = `pages(kind=row, database_id)` + `db_values`.
@@ -370,8 +378,9 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
   - 조회 컴파일러(`query-compiler.ts`): 이 DB 속성만, 타입별 허용 연산자(`FILTER_OPERATORS`)만, 값은 바인딩. 날짜 조건은 사용자 시간대 날짜. 정렬: 그룹 → 보기 정렬(빈 값 끝, 선택은 옵션 순서) → 보드·그룹은 보기별 수동 순서(`db_view_row_orders`) → 행 순서(`pages.sort_key`). 커서는 오프셋(100행). 계산 행·그룹별 개수(옵션은 0개 열도)를 같은 조건으로.
   - `overrides`는 그 조회에만 적용하고 저장하지 않는다(편집 미만의 임시 필터·정렬).
   - 셀 쓰기 LWW, 제목 셀은 `pages.title` + collab 내부 명령 `set_title`(Y.Text). collab에서 바꾼 제목은 기존 경로(`page.updated`).
-  - 보드 카드 이동 `POST /databases/:id/views/:vid/move-row`: 그룹 값 + 보기 순서를 한 트랜잭션, `db.row_updated{order}`.
-  - CSV: `POST /databases/csv-uploads`(본문 = CSV, 50MB, 1시간 보관, 올린 사람만) → `POST /databases/import`(새 DB) / `POST /databases/:id/import`(열 매핑, 없는 옵션 추가). 1만 행 초과는 `db.import_csv` 작업 + `job.completed`. 내보내기는 보기 기준, UTF-8 BOM, 수식 주입 방지(`'` 접두).
+  - 보드 카드 이동 `POST /databases/:id/views/:vid/move-row`: 그룹 값 + 보기 순서를 한 트랜잭션, `db.row_updated{order}`. 옮기기 전에 대상 열에 보기 순서 키가 없거나 다른 열 키가 남은 카드가 있으면 지금 보이는 순서대로 그 열 전체에 키를 먼저 채운다(같은 트랜잭션, 열마다 한 번 — QA3: 키 없는 카드가 NULLS LAST라 옮긴 카드만 키를 가져 같은 열 안 아래로 옮기기가 반영되지 않았다).
+  - 행 추가 `POST /databases/:id/rows {viewId?, afterRowId|beforeRowId}`: 행 순서(`pages.sort_key`)는 항상 기준 행 옆으로 잡는다 → 표 보기(그룹 없음)는 그 자리에 보인다. 보드·그룹 보기는 보기 순서도 기준 행 옆(위와 같이 열을 먼저 채움). 보기에 정렬이 걸려 있으면 정렬이 이긴다(같은 값끼리만 기준 행 옆) — QA3 DB-03.
+  - CSV: `POST /databases/csv-uploads`(본문 = CSV, 50MB, 1시간 보관, 올린 사람만) → `POST /databases/import`(새 DB) / `POST /databases/:id/import`(열 매핑, 없는 옵션 추가). 1만 행 이하는 201 `{mode:'done', databaseId, rows}`, 초과는 202 `{mode:'job', jobId}` + `db.import_csv` 작업 → 끝나면 `job.completed`와 본인 `job_done` 알림(`jobKind: 'csv_import'`, 페이지 = 만든·행을 더한 DB, 같은 트랜잭션·커밋 후 발행 — QA3). 내보내기는 보기 기준, UTF-8 BOM, 수식 주입 방지(`'` 접두).
   - 복제(PAGE-05): DB 행·인라인 DB도 함께, 속성(새 ID)·값·보기(설정 안 ID 바꿈)·보기 순서·행 템플릿 복사.
   - 성능(통합 테스트, 5,000행·속성 6개, 필터 + 정렬 2개 + 합계): 첫 100행 조회 p50 89ms, p95 93ms.
 
@@ -478,13 +487,15 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 | 가져오기 | `POST /imports/uploads {kind, name, size}` · `POST /imports {kind: markdown|docx|confluence, uploadId | fileId, target}` (202) · `GET /imports` · `GET /imports/:id` · `POST /imports/:id/retry` (CSV는 DB CSV 경로) | IO-01~03, IO-06 |
 | 내보내기 | `POST /exports {kind: markdown|pdf, pageId, options{includeChildren, includeAttachments, paper, orientation, scale}}` (202, page.export) · `GET /exports` · `GET /exports/:id` · `POST /exports/:id/retry` · `GET /exports/:id/download` (만든 사람만, 결과 만료까지 서명 URL) (CSV는 `GET /databases/:id/export.csv`) | IO-04~06 |
 | 검증 | `PUT /pages/:id/verification {expiresInMonths?, verifierId?}` · `DELETE /pages/:id/verification` · `GET /teamspaces/:id/verifications?status=&sort=` | VRF-01~03 |
-| 실시간 | `POST /rt/tickets` · `GET /events?after=` (델타 백업 경로) | RT-03 |
+| 페이지 활동 | `GET /pages/:id/activity?cursor=&limit=` (page.read) → `PageActivityResponse {items: [{id, action, actor, createdAt, data}], nextCursor}`. 원천 `audit_logs`(target = 그 페이지, 최신순). action = `PAGE_ACTIVITY_ACTIONS`(검증·해제, 잠금·해제, 이동(팀스페이스를 넘으면 `acrossTeamspaces`), 상속 변경, 공유 부여 추가·변경·삭제, 버전 복원, 휴지통·복원, 가져오기·내보내기, CSV 가져오기). `data`는 종류별로 정한 필드만(`PageActivityData`) — 감사 내부 값(검증자·부여·스냅샷 ID, requestId)은 빼고, 이동 전후 상위는 보는 사람이 볼 수 있을 때만 제목(아니면 `hidden`) | VRF-01 |
+| 실시간 | `POST /rt/tickets` (재전송은 WS 연결의 `cursor`로 — §10.1·§10.4) | RT-03 |
 | 관리 · 멤버 | `GET /admin/members?q=&role=&department=&status=&cursor=` (부서 목록 포함) · `PATCH /admin/members/:id {role?: admin|member, active?}` (역할은 소유자만, 자기 변경 409 `ADMIN_SELF_CHANGE`, 소유자 409 `WORKSPACE_LAST_OWNER`, 비활성화 = 모든 세션 폐기) · `POST /admin/members/:id/transfer-private {toUserId}` (비활성만, 409 `MEMBER_NOT_DEACTIVATED`) · `POST /admin/ownership-transfer {toUserId}` (소유자만) | ADM-01 |
 | 관리 · 팀스페이스 | `GET /admin/teamspaces?q=&archived=&cursor=` (비공개 포함 이름·소유자·멤버 수) · `PATCH /admin/teamspaces/:id {archived?, ownerUserId?}` · `DELETE /admin/teamspaces/:id` · `POST /admin/teamspaces/:id/join-as-admin` (D-ADM01 감사) | ADM-02 |
 | 관리 · 설정 | `GET/PATCH /admin/workspace {name?, settings?}` · `PUT/DELETE /admin/workspace/logo` (이미지 바이트 5MB → 256px webp) · `GET /workspaces/:id/logo` (public, 서명) | ADM-03 |
 | 관리 · 감사 | `GET /admin/audit-logs?from=&to=&actorId=&action=&cursor=` (`action`이 `.`로 끝나면 접두사) · `GET /admin/audit-logs/export` (CSV, UTF-8 BOM, 수식 주입 방지, 최대 5만 행). 수정·삭제 경로 없음 | ADM-04 |
 | 인증 설정 | `GET /auth/config` (public: `devLogin`, `oidc`, `workspace {name, logoUrl}` — 로그인 화면용) | AUTH-01·02 |
 | 헬스 | `GET /healthz` · `GET /readyz` (권한 분류: public) | — |
+| 지표 | `GET /metrics` (전역 접두사 `api/v1` 밖, 역할마다 자기 포트 바로 아래, `Bearer LIBRO_METRICS_TOKEN` — 09 §4.2) | — |
 
 ### 9.3 Bootstrap 응답 (요약)
 ```json
@@ -536,18 +547,21 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 | `db.row_created` · `db.row_updated` · `db.rows_deleted` | DB 구독자 | created `{dbId, rows}` · updated `{dbId, rowIds, changes, updatedAt, updatedBy, order?}` · deleted `{dbId, rowIds}` |
 | `job.progress` · `job.completed` | 본인 | `{jobId, kind, progress, result?}` |
 | `verification.changed` | 페이지를 볼 수 있는 사람 | `{pageId, verification: VerificationDto | null}` (검증·해제·검증 후 수정됨) |
-| `session.revoked` | 본인 | `{}` → 클라이언트 로그아웃 |
+| `session.revoked` | 본인 | `{sessionId?}` → 그 세션이면 클라이언트 로그아웃 |
 
 - 휘발성 `db.cell_focus`: 클라이언트 값은 `dbId`·`rowId`·`propertyId`만 받고, `userId`·`name`은 Gateway가 연결 사용자 값으로 덮어쓴다.
 - 큰 CSV 가져오기(worker `db.import_csv`)도 `job.progress`(5% 단위)·`job.completed`(`progress: 100`)를 낸다.
 - 복제(PAGE-05)는 사본 ID를 미리 정해 호스트 본문의 인라인 DB 블록 `databaseView {databaseId, viewId}`를 사본 DB·보기로 바꾼다(Y.Doc → content_json).
 - **권한 필터**: Gateway는 이벤트의 `pageId`(들)로 연결마다 `can(view)`를 확인한다(권한 캐시 사용). 페이지 구독자 이벤트는 `sub`한 연결에만 보낸다. 본인 전용·팀스페이스 이벤트도 비활성 사용자에게는 보내지 않는다. 휘발성 `db.cell_focus`는 보내는 사람도 그 DB를 볼 수 있어야 중계한다.
 
-- 재전송(QA B12): 한 번의 재전송 동안 페이지별·사용자별 판정을 캐시한다(같은 시점의 현재 권한이라 결과가 같다). 1만 건 0.7초(통합 테스트).
+- 재전송(QA B12): 한 번의 재전송 동안 페이지별·사용자별 판정을 캐시한다(같은 시점의 현재 권한이라 결과가 같다). 1만 건 0.7초(통합 테스트, 페이지 20개 반복).
+- 재전송 배치 판정(QA2 B12): DB에서 읽은 묶음(`replayPage`건)의 페이지 ID를 모아 `PermissionService.pageRoles`로 한 번에 판정한다 — `perm:role` 에포크 캐시를 MGET, 없는 것만 페이지·DB 페이지·팀스페이스·경로 부여를 묶음 쿼리 4번으로 읽어 같은 정책(`decide`)으로 판정하고 캐시에 쓴다(실시간 경로의 2초 페이지 사실 캐시에도 넣는다). 서로 다른 페이지 1,000건: 3.8~4.2초 → 0.15~0.26초(통합 테스트, Redis 역할 캐시 없는 상태).
 - 재전송하는 댓글 이벤트 본문은 지금 상태로 바꿔 보낸다(M2 보안).
 
 ### 10.4 발행 파이프라인
-세아위브와 같다: API 트랜잭션 안에서 `events` 행 INSERT(워크스페이스 `seq` 증가) → 커밋 → Redis `PUBLISH libro:ev:{ws}` → Gateway가 받아 필터·전달. Redis 유실 시 클라이언트는 `seq` 공백을 보고 `GET /events?after=`로 메운다.
+세아위브와 같다: API 트랜잭션 안에서 `events` 행 INSERT(워크스페이스 `seq` 증가) → 커밋 → Redis `PUBLISH libro:ev:{ws}` → Gateway가 받아 필터·전달. Redis로 받지 못한 이벤트는 **Gateway가** `events` 테이블에서 메워 보낸다(5초 주기 확인). 받는 사람 권한으로 거르므로 클라이언트가 받는 `seq`는 건너뛰는 것이 정상이고, 클라이언트는 공백을 구멍으로 보지 않는다. 클라이언트가 전체를 다시 불러오는 것은 `resync_required`를 받을 때뿐이다.
+
+> 📝 **보정 (2026-12-10, QA 2차 N1)**: 처음에는 "클라이언트가 `seq` 공백을 보고 `GET /events?after=`로 메운다"고 적었다. 그런데 권한 필터 때문에 공백이 정상적으로 생겨 클라이언트가 알림 이벤트를 버리는 버그가 났다. 구멍 메우기는 Gateway가 하고, 클라이언트용 `GET /events?after=` 경로는 두지 않는다(2026-12-10 점검: 구현에 없음 — 재전송은 WS `cursor` 하나로 충분).
 
 ---
 
@@ -565,17 +579,17 @@ WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND (
 | collab 내부 명령 | **4213** | 127.0.0.1 전용 (`LIBRO_COLLAB_INTERNAL_PORT`) |
 | postgres | **5433** | |
 | redis | **6380** | |
-| SeaweedFS S3 | **8433** | |
+| SeaweedFS S3 / Filer 화면 | **8433** / 8889 | |
 | Mailpit SMTP / 화면 | **1026** / **8026** | |
 | Mock OIDC | **9180** | |
-| QA 스택 | 4300~4303, 웹 5290, postgres 5434, redis 6381 | QA 전용 |
+| QA 스택 | 4300~4303(collab 내부 4313), 웹 5290, postgres 5434, redis 6381 | QA 전용 (`tests/e2e/stack/env.sh`) |
 | 부하·장애 테스트용 별도 인스턴스 | api 4400 · gateway 4401 · worker 4402 · collab 4403/4404(내부 4413/4414), postgres 5435(`sae-a-libro-load-pg`), redis 6382(`sae-a-libro-load-redis`) | 사용자 화면·QA와 분리 (`tests/load/instance.sh`) |
 
 docker compose 프로젝트 이름 `sae-a-libro`, 컨테이너 `sae-a-libro-*`. 포트는 `.env.example`에 적는다.
 
 ### 11.2 base path
 - `LIBRO_BASE_PATH`(예: `/code/ports/5280/`, 기본 `/`). Vite `base`, React Router `basename`, API 클라이언트·WS URL·서비스 워커·자산 경로가 모두 이 값에서 나온다.
-- 프록시 화면 서버는 base path 접두사를 붙인 요청과 뗀 요청을 모두 받는다(앞단 프록시가 접두사를 떼는지 여부와 무관하게 동작). 실제 동작은 기반 단계(8)에서 확인한다.
+- 프록시 화면 서버는 base path 접두사를 붙인 요청과 뗀 요청을 모두 받는다(앞단 프록시가 접두사를 떼는지 여부와 무관하게 동작). 기반 단계에서 확인했고 E2E `basepath.spec.ts`가 지킨다.
 - **요청의 base는 한 곳(`resolveBasePrefix`, api `onRequest`)에서 정한다**(QA B4): 경로에 붙어 온 접두사 → 없으면 `X-Forwarded-Prefix`(`LIBRO_TRUST_PROXY`가 설정됐거나 원격 주소가 루프백일 때만, 값은 `LIBRO_BASE_PATH`·`LIBRO_PROXIED_BASE_PATH` 목록에 있는 것만) → 둘 다 없으면 `LIBRO_BASE_PATH`. 서명 URL(파일 raw·아바타·로고), 스토리지 PUT·302(`{base}s3/…`), Refresh 쿠키 Path, OIDC redirect가 모두 이 값을 쓴다.
 
 ### 11.3 운영 환경 (가정)
@@ -609,10 +623,11 @@ docker compose 프로젝트 이름 `sae-a-libro`, 컨테이너 `sae-a-libro-*`. 
 | 종류 | 도구 | 대상 |
 |---|---|---|
 | 단위 | Vitest | `can()` 규칙, 파생 추출, 스키마 정화, DB 쿼리 컴파일러, fractional index, 변환기 |
-| 통합 | Vitest + Testcontainers(Postgres·Redis) | REST 경로, 권한 매트릭스 전 조합(§19), 이동·상속 갱신, 이벤트 발행·재전송 |
+| 통합 | Vitest + Testcontainers(Postgres·Redis) | REST 경로, 권한 매트릭스 전 조합(03 §19), 이동·상속 갱신, 이벤트 발행·재전송 |
 | 공동 편집 | Vitest + Hocuspocus provider(Node) 다중 클라이언트 | 수렴, 읽기 전용 거부, 권한 재평가(5초), 저장·재시작 복구, 문서 크기 제한 |
 | E2E | Playwright(`timezoneId: 'Asia/Seoul'`, 에이전트마다 `--output` 분리) | 주요 흐름, 2개 브라우저 컨텍스트 동시 편집·커서, 한글 IME 시뮬레이션 |
 | 권한 경로 | 자동 경로 수집 테스트 | 분류 없는 경로 실패, 권한 없는 사용자의 404 |
+| 테넌트 정적 검사 | Vitest(`apps/server/test/static/tenant-scope.test.ts`) | 테넌트 테이블 쿼리에 `workspaceId` 조건이 없으면 실패(루트 `CLAUDE.md` 규칙 2, 03 WS-01) |
 | 부하 | k6(이벤트 WS), Yjs 부하 클라이언트(Node) | NFR-02~04, 별도 인스턴스에서만 |
 | 장애 | 스크립트 | collab 강제 종료, Redis 정지, DB 재시작 중 편집 유실 0 |
 
@@ -655,7 +670,7 @@ docker compose 프로젝트 이름 `sae-a-libro`, 컨테이너 `sae-a-libro-*`. 
 
 ---
 
-## 16. 다음 단계
-1. `05-erd.md` – 테이블·인덱스·주요 쿼리·캐시 키
-2. `06-design-system.md` – 읽기 타이포그래피, 블록 규격, DB 보기, 제품 이름
-3. `07-folder-structure.md` – 폴더 구조, CLAUDE.md, 스킬
+## 16. 현재 상태 (2026-12-10)
+- MVP 구현·검증 완료: 기반 → M1~M5 → 관리 → 데스크톱 → 안정화 구현, QA 1~7차, 03 인수 조건 269/276(남은 7줄은 이 환경에서 확인 불가). 요약은 00 §5.
+- 코드 대조(2026-12-10 최종 점검): REST 경로 164개가 §9.2와 일치(마지막 추가 `GET /pages/:id/activity`), 이벤트 27종이 `packages/shared/src/events/catalog.ts`와 일치.
+- 남은 결정·위험은 §15, 운영에서 정할 것은 08·09 §9.

@@ -9,6 +9,7 @@ import { SearchPage } from '../features/search/SearchPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { TrashPage } from '../features/trash/TrashPage';
 import { TeamspacePage } from '../features/teamspaces/TeamspacePage';
+import { loadedPageView, loadPageView } from '../lib/firstScreen';
 import { AuthGate, GuestOnly } from './AuthGate';
 import { AppShell } from './shell/AppShell';
 
@@ -25,9 +26,12 @@ const AdminPage = lazy(() =>
 const JobsPage = lazy(() =>
   import('../features/io/JobsPage').then((m) => ({ default: m.JobsPage })),
 );
-const PageView = lazy(() =>
-  import('../features/pages/PageView').then((m) => ({ default: m.PageView })),
-);
+const LazyPageView = lazy(() => loadPageView().then((m) => ({ default: m.PageView })));
+/** 청크를 이미 받았으면 Suspense 없이 바로 (fallback 뒤 300ms 늦게 보이는 것 방지, NFR-01) */
+function PageView() {
+  const m = loadedPageView();
+  return m ? <m.PageView /> : <LazyPageView />;
+}
 
 /** 앱 경로 (base는 라우터 basename이 붙인다). 페이지 URL은 /p/<pageId> (04 §5.1) */
 export const routes: RouteObject[] = [

@@ -31,7 +31,7 @@ import { DomainError } from '../../common/errors/domain-error.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS, DB } from '../../common/infra/tokens.js';
 import { PermissionService } from '../../common/permission/permission.service.js';
-import { rateLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite } from '../../common/rate-limit/rate-limit.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
 import { getTeamspace } from '../teamspaces/teamspace.repo.js';
@@ -111,7 +111,7 @@ export class AdminTeamspacesController {
   }
 
   private limit(a: Actor) {
-    return rateLimit(this.conn.redis, 'admin-write', a.userId, 120, 60);
+    return limitWrite(this.conn.redis, 'admin-write', a.userId);
   }
 
   @Perm('workspace.manage')

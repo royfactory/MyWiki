@@ -11,6 +11,7 @@
 - `src/realtime/publisher`: `events` 기록 + 커밋 후 PUBLISH. 도메인 서비스는 이것만 통해 이벤트를 낸다
 - `src/realtime/gateway`: `ws` 서버, 티켓 인증, 받는 사람 권한 필터, 재전송
 - `src/collab`: Hocuspocus 서버(인증·읽기 전용·권한 재평가), 저장(정화 + 파생 추출 + 한 트랜잭션), 내부 명령 HTTP, 버전 스냅샷 판단
+- `src/common/metrics`: Prometheus 텍스트 지표(의존성 없음). 각 역할 포트의 `GET /metrics`(`LIBRO_METRICS_TOKEN` Bearer, 비면 404). 라벨은 라우트 템플릿·묶은 값만(ID 금지). 알림 규칙 `infra/monitoring/alerts.yml`, 지표 이름표 09 §4.2
 - `src/jobs`: `jobs` 러너(`SKIP LOCKED`), 핸들러(notify, mail, import, export, thumbnail, reindex), cron
 
 ## 규칙

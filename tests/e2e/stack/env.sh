@@ -21,6 +21,8 @@ export LIBRO_BASE_PATH=/
 export LIBRO_PROXIED_BASE_PATH=/code/ports/5290/
 export LIBRO_WEB_ORIGIN=http://localhost:5290
 export LIBRO_EXTRA_WEB_ORIGINS=http://127.0.0.1:5290
+# QA2 N2: 메일 속 앱 링크에 base path까지 들어가게 앱 절대 주소를 준다(NOTI-03)
+export LIBRO_PUBLIC_APP_URL=http://localhost:5290/code/ports/5290/
 export LIBRO_DATABASE_URL="postgres://libro:libro@localhost:${LIBRO_E2E_PG_PORT}/libro"
 export LIBRO_REDIS_URL="redis://localhost:${LIBRO_E2E_REDIS_PORT}"
 export LIBRO_INTERNAL_TOKEN=libro-e2e-internal-token-0123456789abcdef

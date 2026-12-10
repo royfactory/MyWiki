@@ -25,6 +25,7 @@ import {
   DesktopBadgeArgs,
   DesktopListenArgs,
   DesktopOpenWindowArgs,
+  DesktopSetLanguageArgs,
   DesktopShowNotificationArgs,
   desktopPagePath,
   parseDesktopDeepLink,
@@ -37,7 +38,13 @@ import {
 import { redactUrl, resolveConfig, type ConfigKey, type ShellConfig } from './config.js';
 import { guardContents } from './contents-guard.js';
 import { denyDevicePermission, denyDeviceSelection } from './devices.js';
-import { createTranslator, resolveShellLanguage } from './i18n.js';
+import {
+  createTranslator,
+  parseStoredLanguage,
+  resolveShellLanguage,
+  serializeSettings,
+  type ShellLanguage,
+} from './i18n.js';
 import { drawAppIcon, drawOverlayBadge, encodePng, type Raster } from './icons.js';
 import { guarded, type SenderInfo } from './ipc-guard.js';
 import {
@@ -46,6 +53,7 @@ import {
   badgeText,
   cascadeBounds,
   deepLinkFromArgv,
+  resetListenersOnDocumentChange,
 } from './lifecycle.js';
 import { buildMenuTemplate } from './menu.js';
 import { isTrustedSender, pageIdFromAppUrl, type NavigationPolicy } from './navigation.js';
@@ -63,6 +71,15 @@ const E2E = process.env.LIBRO_DESKTOP_E2E === '1' && !app.isPackaged;
 if (process.env.LIBRO_DESKTOP_USER_DATA && !app.isPackaged)
   app.setPath('userData', process.env.LIBRO_DESKTOP_USER_DATA);
 
+/** userData/settings.json (기기별 셸 설정: 지금은 언어만). 없거나 깨졌으면 undefined */
+function readSettingsFile(): unknown {
+  try {
+    return JSON.parse(readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
 // 설정이 잘못된 설치 파일(웹 origin 없음, https 아님)은 시작하지 않는다 (DESK-01)
 let config: ShellConfig;
 try {
@@ -72,7 +89,8 @@ try {
     packaged: app.isPackaged,
   });
 } catch (err) {
-  const t0 = createTranslator('ko');
+  // ready 전이라 OS 언어를 모를 수 있다 → 저장한 셸 언어, 없으면 한국어 (UX-02)
+  const t0 = createTranslator(resolveShellLanguage(parseStoredLanguage(readSettingsFile()), ''));
   dialog.showErrorBox(t0('app.name'), `${t0('dialog.configError')}\n${(err as Error).message}`);
   app.exit(1);
   throw err;
@@ -99,7 +117,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function main() {
-  let t = createTranslator('ko');
+  // UX-02 웹이 setLanguage로 알려 준 마지막 언어(저장값). null이면 OS 언어를 따른다.
+  // app.getLocale()은 ready 뒤에만 OS 언어를 돌려준다 → ready에서 다시 만든다
+  let language: ShellLanguage | null = parseStoredLanguage(readSettingsFile());
+  let t = createTranslator(resolveShellLanguage(language, ''));
   const windows = new Set<BrowserWindow>();
   let lastFocusedId: number | null = null;
   let unreadCount = 0;
@@ -333,10 +354,8 @@ function main() {
       });
       if (choice === 0) e.preventDefault();
     });
-    // 페이지를 새로 읽으면 push 구독도 다시 받는다(preload가 새로 알린다)
-    w.webContents.on('did-start-navigation', (d) => {
-      if (d.isMainFrame && !d.isSameDocument) listeners.reset(wcId);
-    });
+    // 문서가 실제로 바뀌면(막힌 이동은 아님) push 구독을 지운다. 새 문서의 preload가 다시 알린다
+    resetListenersOnDocumentChange(w.webContents, listeners);
     // 서버에 닿지 않으면 잠시 뒤 다시 읽는다 (5초 → 최대 30초)
     let retry = 0;
     w.webContents.on('did-fail-load', (_e, code, _desc, failedUrl, isMainFrame) => {
@@ -418,6 +437,17 @@ function main() {
     });
     n.on('close', forget);
     n.show();
+  }
+
+  // ── UX-02 셸 언어 ─────────────────────────────────────
+  function setLanguage(next: ShellLanguage) {
+    if (next === language) return;
+    language = next;
+    writeJson('settings.json', serializeSettings(language));
+    t = createTranslator(next);
+    if (!app.isReady()) return; // ready에서 메뉴를 그린다
+    applyAppMenu();
+    applyBadge(); // Windows 뱃지 설명 글자
   }
 
   // ── 메뉴 ──────────────────────────────────────────────
@@ -507,6 +537,9 @@ function main() {
       byWebContentsId(e.sender.id),
     )?.focus();
   });
+  handle(DESKTOP_IPC.setLanguage, DesktopSetLanguageArgs, (a) => {
+    setLanguage(a.language);
+  });
   handle(DESKTOP_IPC.listen, DesktopListenArgs, (a, e) => {
     listeners.set(e.sender.id, a.event, a.active);
   });
@@ -520,7 +553,7 @@ function main() {
   });
 
   void app.whenReady().then(() => {
-    t = createTranslator(resolveShellLanguage(app.getLocale()));
+    t = createTranslator(resolveShellLanguage(language, app.getLocale()));
     // 권한 요청은 기본 거부 (permissions.ts)
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) =>
       cb(isPermissionAllowed(permission, details.requestingUrl, policy)),
@@ -554,6 +587,9 @@ function main() {
   function installE2EHooks() {
     (globalThis as Record<string, unknown>).__libroE2E = {
       config,
+      language: () => language,
+      /** 지금 그려진 앱 메뉴 맨 위 항목 (UX-02) */
+      menuLabels: () => Menu.getApplicationMenu()?.items.map((i) => i.label) ?? [],
       unreadCount: () => unreadCount,
       badgeText: () => badgeText(unreadCount),
       notificationTags: () => [...notifications.keys()],

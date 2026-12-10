@@ -1,4 +1,4 @@
-import type { Editor } from '@tiptap/core';
+import { posToDOMRect, type Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import {
@@ -11,14 +11,21 @@ import {
   Strikethrough,
   Underline,
 } from 'lucide-react';
-import { TextSelection } from '@tiptap/pm/state';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { TextSelection, type EditorState } from '@tiptap/pm/state';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isAllowedHref } from '../../href.js';
 import { applyBlock, BLOCKS, currentBlockId } from '../blocks.js';
 import { keyLabel } from '../announce.js';
 import { startInlineComment } from '../comment-actions.js';
 import { useEditorServices } from '../services.js';
 import { BLOCK_COLORS, COLOR_LABEL } from './colors.js';
+
+const TOOLBAR_OPTIONS = { placement: 'top', offset: 8 } as const;
+const shouldShowToolbar = ({ editor: e, state: s }: { editor: Editor; state: EditorState }) =>
+  e.isEditable &&
+  !s.selection.empty &&
+  !e.isActive('codeBlock') &&
+  s.selection instanceof TextSelection;
 
 /**
  * BLK-03 선택 툴바: 블록 전환, 굵게·기울임·밑줄·취소선·코드, 링크, 색, 댓글(M2).
@@ -46,16 +53,28 @@ export function SelectionToolbar({ editor, linkRequest }: { editor: Editor; link
     if (linkRequest > 0 && !editor.state.selection.empty) setMode('link');
   }, [linkRequest, editor]);
 
+  // 위치 계산 실패는 빈 위치로 (이중 안전 — 원인은 아래 BubbleMenu 속성 고정으로 막았다)
+  const virtualElement = useCallback(() => {
+    let rect: DOMRect;
+    try {
+      const { from, to } = editor.state.selection;
+      rect = posToDOMRect(editor.view, from, to);
+    } catch {
+      rect = new DOMRect();
+    }
+    return { getBoundingClientRect: () => rect, getClientRects: () => [rect] };
+  }, [editor]);
+
   return (
+    // QA4 IndexSizeError 원인: BubbleMenu는 options·shouldShow·getReferencedVirtualElement가 바뀔 때마다(=인라인 객체·
+    // 함수면 다시 그릴 때마다) 편집기에 'updateOptions' 트랜잭션을 dispatch한다. 사용자가 막 입력해 ProseMirror가 아직 읽지
+    // 않은 DOM 변경이 있을 때 이 dispatch가 오면 옛 선택을 새 DOM에 쓰다가 IndexSizeError(collapse·setEnd)가 나고,
+    // 오류 경계가 편집기를 내리면서 연쇄로 더 터졌다 → 속성을 고정해 다시 그려도 dispatch하지 않게 한다
     <BubbleMenu
       editor={editor}
-      options={{ placement: 'top', offset: 8 }}
-      shouldShow={({ editor: e, state: s }) =>
-        e.isEditable &&
-        !s.selection.empty &&
-        !e.isActive('codeBlock') &&
-        s.selection instanceof TextSelection
-      }
+      options={TOOLBAR_OPTIONS}
+      getReferencedVirtualElement={virtualElement}
+      shouldShow={shouldShowToolbar}
       className="z-40"
     >
       <div

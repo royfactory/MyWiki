@@ -37,11 +37,12 @@ export async function reindexSearch(
     }>(sql`
       SELECT p.id, p.workspace_id, p.teamspace_id, p.kind, p.title, p.created_by, p.updated_by, p.updated_at, p.inherit_path,
              p.boundary_page_id, p.owner_user_id, p.deleted_at, d.text_content, s.editor_ids,
-             EXISTS (SELECT 1 FROM page_verifications v WHERE v.page_id = p.id AND (v.expires_at IS NULL OR v.expires_at > now())) AS verified,
+             EXISTS (SELECT 1 FROM page_verifications v WHERE v.workspace_id = p.workspace_id AND v.page_id = p.id AND (v.expires_at IS NULL OR v.expires_at > now())) AS verified,
              (SELECT string_agg(c.body_text, E'\n' ORDER BY c.created_at) FROM comments c JOIN comment_threads t ON t.id = c.thread_id
-               WHERE t.page_id = p.id AND t.resolved_at IS NULL AND c.deleted_at IS NULL) AS comment_text,
-             (SELECT string_agg(v.v_text, E'\n') FROM db_values v WHERE v.row_id = p.id AND v.v_text IS NOT NULL) AS db_text
-        FROM pages p LEFT JOIN page_documents d ON d.page_id = p.id LEFT JOIN search_docs s ON s.page_id = p.id
+               WHERE t.workspace_id = p.workspace_id AND t.page_id = p.id AND t.resolved_at IS NULL AND c.deleted_at IS NULL) AS comment_text,
+             (SELECT string_agg(v.v_text, E'\n') FROM db_values v WHERE v.workspace_id = p.workspace_id AND v.row_id = p.id AND v.v_text IS NOT NULL) AS db_text
+        FROM pages p LEFT JOIN page_documents d ON d.page_id = p.id AND d.workspace_id = p.workspace_id
+        LEFT JOIN search_docs s ON s.page_id = p.id AND s.workspace_id = p.workspace_id
        WHERE p.id > ${after}::uuid ${opts.workspaceId ? sql`AND p.workspace_id = ${opts.workspaceId}` : sql``}
        ORDER BY p.id LIMIT ${batch}`);
     if (!rows.length) break;

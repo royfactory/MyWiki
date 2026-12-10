@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { useVerifications, type VerificationFilter } from '../../api/verification';
 import { errorText, t } from '../../i18n';
 import { VerificationBadge } from './Verification';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 /** VRF-03 팀스페이스 설정 > 검증 현황: 개수 · 목록 · 상태 필터 · 정렬 */
 export function TeamspaceVerifications({
@@ -89,7 +90,7 @@ export function TeamspaceVerifications({
                 aria-hidden
                 className="inline-flex size-5 shrink-0 items-center justify-center text-tertiary"
               >
-                {it.page.icon?.type === 'emoji' ? it.page.icon.value : <FileText size={14} />}
+                <PageIconGlyph icon={it.page.icon} size={16} fallback={<FileText size={14} />} />
               </span>
               <Link
                 to={`/p/${it.page.id}`}

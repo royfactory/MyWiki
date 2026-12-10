@@ -8,19 +8,27 @@ export const PASSWORD = process.env.LIBRO_SEED_PASSWORD ?? 'libro-dev-1234';
 export const email = (handle: string) => `${handle}@sae-a.test`;
 
 /** 테스트마다 겹치지 않는 접미사(같은 e2e DB를 여러 번 돌려도 이름 충돌이 없게) */
-export const uniq = (p = '') => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const uniq = (p = '') =>
+  `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export interface Session {
   ctx: APIRequestContext;
   token: string;
   user: { id: string; name: string; email: string };
-  call: <T = any>(method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: T; headers: Record<string, string> }>;
+  call: <T = any>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) => Promise<{ status: number; body: T; headers: Record<string, string> }>;
   dispose: () => Promise<void>;
 }
 
 export async function loginApi(handle: string): Promise<Session> {
   const ctx = await request.newContext({ extraHTTPHeaders: { origin: ORIGIN } });
-  const r = await ctx.post(`${API}/auth/login`, { data: { email: email(handle), password: PASSWORD } });
+  const r = await ctx.post(`${API}/auth/login`, {
+    data: { email: email(handle), password: PASSWORD },
+  });
   if (r.status() !== 200) throw new Error(`login ${handle} ${r.status()} ${await r.text()}`);
   const j = await r.json();
   const s: Session = {
@@ -62,18 +70,25 @@ export async function teamspaceByName(s: Session, name: string) {
 
 export async function createPage(s: Session, loc: Record<string, unknown>, title?: string) {
   const r = await s.call('POST', '/pages', { ...loc, ...(title !== undefined ? { title } : {}) });
-  if (r.status !== 200 && r.status !== 201) throw new Error(`createPage ${r.status} ${JSON.stringify(r.body)}`);
+  if (r.status !== 200 && r.status !== 201)
+    throw new Error(`createPage ${r.status} ${JSON.stringify(r.body)}`);
   return r.body.page as { id: string; title: string; teamspaceId: string | null };
 }
 
 export async function createTeamspace(s: Session, body: Record<string, unknown>) {
   const r = await s.call('POST', '/teamspaces', body);
-  if (r.status !== 200 && r.status !== 201) throw new Error(`createTeamspace ${r.status} ${JSON.stringify(r.body)}`);
+  if (r.status !== 200 && r.status !== 201)
+    throw new Error(`createTeamspace ${r.status} ${JSON.stringify(r.body)}`);
   return r.body.teamspace as { id: string; name: string };
 }
 
 /** 트리를 끝까지 내려가며 제목으로 페이지를 찾는다 */
-export async function findInTree(s: Session, teamspaceId: string, title: string, parentId?: string): Promise<any | null> {
+export async function findInTree(
+  s: Session,
+  teamspaceId: string,
+  title: string,
+  parentId?: string,
+): Promise<any | null> {
   const q = parentId ? `?parentId=${parentId}` : '';
   const r = await s.call('GET', `/teamspaces/${teamspaceId}/tree${q}`);
   if (r.status !== 200) return null;

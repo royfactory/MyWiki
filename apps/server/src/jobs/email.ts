@@ -92,7 +92,7 @@ export interface EmailDeps {
   perms: PermissionService;
   mail: MailProvider;
   logger: Logger;
-  /** 앱 링크: `${webOrigin}${basePath}p/<id>` */
+  /** 앱 링크: `${config.publicAppUrl}p/<id>` (LIBRO_PUBLIC_APP_URL, QA2 N2) */
   appUrl: string;
 }
 
@@ -100,9 +100,11 @@ export interface EmailDeps {
 export async function sendEmailDigests(deps: EmailDeps): Promise<number> {
   const types = [...EMAIL_NOTIFICATION_TYPES] as string[];
   // M2 보안 L-2: 보내기 직전, 지워진 댓글로 만든 알림은 보내지 않는다
+  // tenant-scope: 모든 워크스페이스를 도는 worker cron. 알림·댓글은 같은 워크스페이스끼리만 잇는다
   await deps.db.execute(sql`
     UPDATE notifications n SET emailed_at = now() FROM comments c
-     WHERE c.id = n.comment_id AND c.deleted_at IS NOT NULL AND n.emailed_at IS NULL AND n.read_at IS NULL`);
+     WHERE c.id = n.comment_id AND c.workspace_id = n.workspace_id AND c.deleted_at IS NOT NULL AND n.emailed_at IS NULL AND n.read_at IS NULL`);
+  // tenant-scope: 모든 워크스페이스를 도는 worker cron. 후보를 워크스페이스·사용자별로 묶고 이후 쿼리는 그 워크스페이스로 한정
   const { rows } = await deps.db.execute<Candidate>(sql`
     SELECT n.id, n.user_id, n.workspace_id, n.type, n.page_id, n.actor_ids, n.data FROM notifications n
      WHERE n.read_at IS NULL AND n.emailed_at IS NULL AND n.updated_at <= now() - make_interval(mins => ${EMAIL_DELAY_MIN})
@@ -131,7 +133,7 @@ export async function sendEmailDigests(deps: EmailDeps): Promise<number> {
     const skip = async (ids: string[]) => {
       if (ids.length)
         await deps.db.execute(
-          sql`UPDATE notifications SET emailed_at = now() WHERE id = ANY(${uuidArray(ids)})`,
+          sql`UPDATE notifications SET emailed_at = now() WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(ids)})`,
         );
     };
     if (!user?.active) {
@@ -161,7 +163,7 @@ export async function sendEmailDigests(deps: EmailDeps): Promise<number> {
     const titles = new Map(
       (
         await deps.db.execute<{ id: string; title: string }>(
-          sql`SELECT id, title FROM pages WHERE id = ANY(${uuidArray(pageIds)})`,
+          sql`SELECT id, title FROM pages WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(pageIds)})`,
         )
       ).rows.map((r) => [r.id, r.title]),
     );
@@ -194,7 +196,7 @@ export async function sendEmailDigests(deps: EmailDeps): Promise<number> {
       continue;
     }
     await deps.db.execute(
-      sql`UPDATE notifications SET emailed_at = now() WHERE id = ANY(${uuidArray(ok.map((o) => o.id))})`,
+      sql`UPDATE notifications SET emailed_at = now() WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(ok.map((o) => o.id))})`,
     );
     await deps.db.execute(
       sql`INSERT INTO email_digests (id, workspace_id, user_id, notification_ids) VALUES (${uuidv7()}, ${ws}, ${userId}, ${uuidArray(ok.map((o) => o.id))})`,

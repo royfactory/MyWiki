@@ -11,6 +11,7 @@ import {
   type DbPropertyType,
   type PropertyConfig,
   type ViewConfig,
+  PROVISIONAL,
 } from '@libro/shared';
 import { sql } from 'drizzle-orm';
 import { generateKeyBetween } from 'fractional-indexing';
@@ -34,7 +35,7 @@ import { loadProperties, loadRows, loadViews, viewConfig } from './db.repo.js';
 import { compileView } from './query-compiler.js';
 import { textOfValue, type PropertyRow } from './values.js';
 
-const UPLOAD_TTL_SEC = 3600;
+const UPLOAD_TTL_SEC = PROVISIONAL.csv.uploadTtlSec; // D-DB02
 const uploadKey = (id: string) => `csv:upload:${id}`;
 /** 백그라운드로 넘긴 업로드 (API가 1회 소비한 뒤 worker만 읽는다) */
 const jobUploadKey = (id: string) => `csv:upload-job:${id}`;
@@ -319,7 +320,7 @@ export class CsvService {
           ],
         };
         await tx.execute(
-          sql`UPDATE db_properties SET config = ${JSON.stringify(p.config)}::jsonb WHERE id = ${p.id}`,
+          sql`UPDATE db_properties SET config = ${JSON.stringify(p.config)}::jsonb WHERE workspace_id = ${ws} AND id = ${p.id}`,
         );
       }
       await bulkInsertRows(

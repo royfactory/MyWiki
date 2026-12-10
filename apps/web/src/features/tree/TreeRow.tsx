@@ -15,6 +15,8 @@ export interface TreeRowProps {
   /** 현재 페이지 (06 §5.2 bg.sidebar-active + 흰 막대 3px) */
   current?: boolean;
   locked?: boolean;
+  /** PERM-03 자물쇠의 뜻(스크린리더용, 제목 뒤 "(제한된 페이지)"). 행의 이름(aria-label)에도 같이 넣는다 */
+  lockLabel?: string;
   /** 숨긴 팀스페이스를 "숨긴 것 보기"로 다시 보일 때 (M3 검토 M5) */
   hiddenMark?: string;
   /** 호버 시 오른쪽 `…` `+` (20px IconButton) */
@@ -30,6 +32,19 @@ export interface TreeRowProps {
   expandLabel: string;
   collapseLabel: string;
 }
+
+/** PERM-03 페이지 행의 자물쇠 뜻: 상속 끊김 → 제한된 페이지, 잠금(PAGE-09) → 잠긴 페이지 */
+export function pageLockLabels(
+  item: { inherit: boolean; locked: boolean },
+  t: (k: 'share.restricted' | 'page.lockedPage') => string,
+): string | undefined {
+  const parts = [!item.inherit && t('share.restricted'), item.locked && t('page.lockedPage')];
+  const s = parts.filter(Boolean).join(', ');
+  return s || undefined;
+}
+
+/** 트리 항목 이름: 제목 + 스크린리더용 표시("(제한된 페이지)") */
+export const treeItemName = (title: string, mark?: string) => (mark ? `${title} (${mark})` : title);
 
 /** 06 §5.2 트리 행: 30px, 왼쪽 패딩 8 + 16×깊이, 아이콘 18px, 제목 한 줄 말줄임 */
 export function TreeRow(p: TreeRowProps) {
@@ -82,6 +97,7 @@ export function TreeRow(p: TreeRowProps) {
       <span className="min-w-0 flex-1 truncate">
         {p.label}
         {p.hiddenMark && <span className="sr-only"> ({p.hiddenMark})</span>}
+        {p.locked && p.lockLabel && <span className="sr-only"> ({p.lockLabel})</span>}
       </span>
       {p.hiddenMark && (
         <EyeOff

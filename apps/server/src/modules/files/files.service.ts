@@ -166,6 +166,7 @@ export class FilesService {
       !this.signer.verify(['file', id, q.variant, q.disposition], q.exp, q.sig)
     )
       throw new DomainError('NOT_FOUND');
+    // tenant-scope: 서명 검증 경로 — 서명(HMAC, 5분)이 권한 확인을 대신한다 (요청에 워크스페이스 문맥이 없다)
     const { rows } = await this.db.execute<FileRowRec>(
       sql`SELECT * FROM files WHERE id = ${id} AND status <> 'rejected'`,
     );

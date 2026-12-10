@@ -33,7 +33,7 @@ export async function snapshotPage(
   if (!d) return null;
   const hash = d.content_hash ?? '';
   const { rows: last } = await db.execute<{ content_hash: string }>(sql`
-    SELECT content_hash FROM page_versions WHERE page_id = ${pageId} ORDER BY created_at DESC, id DESC LIMIT 1`);
+    SELECT content_hash FROM page_versions WHERE workspace_id = ${ws} AND page_id = ${pageId} ORDER BY created_at DESC, id DESC LIMIT 1`);
   if (last[0]?.content_hash === hash) return null;
   const id = uuidv7();
   await db.execute(sql`

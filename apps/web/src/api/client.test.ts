@@ -81,4 +81,19 @@ describe('AUTH-03 API 클라이언트', () => {
     const err = await api('GET', '/x').catch((e: unknown) => e);
     expect((err as ApiError).isNetwork).toBe(true);
   });
+
+  it('NFR-01 boot-fetch.js가 먼저 보낸 refresh 결과를 한 번만 쓴다(Refresh 토큰 재사용 없음), 다음은 직접 요청', async () => {
+    const calls = mockFetch((url) =>
+      url.endsWith('/auth/refresh') ? json(session('SECOND')) : json({}),
+    );
+    (globalThis as { __libroBoot?: unknown }).__libroBoot = {
+      refresh: Promise.resolve({ ok: true, body: session('BOOT') }),
+      page: null,
+    };
+    expect((await refreshSession())?.accessToken).toBe('BOOT');
+    expect(calls.filter((c) => c.url.endsWith('/auth/refresh'))).toHaveLength(0);
+    expect((await refreshSession())?.accessToken).toBe('SECOND');
+    expect(calls.filter((c) => c.url.endsWith('/auth/refresh'))).toHaveLength(1);
+    delete (globalThis as { __libroBoot?: unknown }).__libroBoot;
+  });
 });

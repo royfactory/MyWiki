@@ -53,13 +53,16 @@ if [ "$REBUILD_WEB" = 1 ] || [ ! -f "$LIBRO_E2E_WEB_DIR/dist-proxied/index.html"
   log "웹 빌드 → $LIBRO_E2E_WEB_DIR/dist-proxied (base $LIBRO_PROXIED_BASE_PATH)"
   cd "$LIBRO_E2E_ROOT/apps/web"
   rm -rf "$LIBRO_E2E_WEB_DIR/dist-proxied.next"
-  LIBRO_BASE_PATH="$LIBRO_PROXIED_BASE_PATH" pnpm exec vite build --outDir "$LIBRO_E2E_WEB_DIR/dist-proxied.next" --emptyOutDir --logLevel warn
+  # env.sh의 NODE_ENV=development(서버용)를 이어받으면 React 개발 모드 번들이 된다 → pnpm proxied:build와 같게 production
+  LIBRO_BASE_PATH="$LIBRO_PROXIED_BASE_PATH" NODE_ENV=production pnpm exec vite build --outDir "$LIBRO_E2E_WEB_DIR/dist-proxied.next" --emptyOutDir --logLevel warn
+  # pnpm proxied:build와 같게 글자 파일 .br·.gz 미리 압축(serve-proxied.mjs가 Accept-Encoding으로 고른다, NFR-01·05)
+  node --input-type=module -e "const {precompress}=await import('$LIBRO_E2E_ROOT/apps/web/scripts/precompress.mjs'); const r=precompress('$LIBRO_E2E_WEB_DIR/dist-proxied.next'); console.log('[e2e-stack] precompress', r.count)"
   rm -rf "$LIBRO_E2E_WEB_DIR/dist-proxied"
   mv "$LIBRO_E2E_WEB_DIR/dist-proxied.next" "$LIBRO_E2E_WEB_DIR/dist-proxied"
 fi
 # serve-proxied.mjs는 dist 경로를 env로 받지 못한다(../dist-proxied 고정) → 사본을 웹 빌드 옆에 두고 실행한다
 mkdir -p "$LIBRO_E2E_WEB_DIR/scripts"
-cp "$LIBRO_E2E_ROOT"/apps/web/scripts/{serve-proxied,s3-proxy,security-headers}.mjs "$LIBRO_E2E_WEB_DIR/scripts/"
+cp "$LIBRO_E2E_ROOT"/apps/web/scripts/{serve-proxied,s3-proxy,security-headers,precompress}.mjs "$LIBRO_E2E_WEB_DIR/scripts/"
 
 # ── 4) 서버 4역할 + 웹 프록시 (백그라운드) ──
 cd "$LIBRO_E2E_ROOT/apps/server"

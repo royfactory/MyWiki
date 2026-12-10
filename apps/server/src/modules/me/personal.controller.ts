@@ -97,7 +97,7 @@ export class PersonalController {
     if (hostIds.length) {
       const { rows: hs } = await this.db.execute<SummaryRow>(sql`
         SELECT ${SUMMARY_COLS} FROM pages p LEFT JOIN teamspaces t ON t.id = p.teamspace_id
-         WHERE ${this.visiblePages(a, vis)} AND p.id = ANY(${uuidArray(hostIds)})`);
+         WHERE p.workspace_id = ${a.workspaceId} AND ${this.visiblePages(a, vis)} AND p.id = ANY(${uuidArray(hostIds)})`);
       for (const h of hs) hosts.set(h.id, h);
     }
     const dbs = new Map<string, { title: string; icon: PageIcon | null }>();
@@ -205,7 +205,7 @@ export class PersonalController {
     const vis = await this.perms.visibility(a);
     const ids = [...new Set(body.pageIds.map((i) => i.toLowerCase()))];
     const { rows } = await this.db.execute<{ id: string }>(sql`
-      SELECT p.id FROM pages p WHERE ${this.visiblePages(a, vis)} AND p.id = ANY(${uuidArray(ids)})`);
+      SELECT p.id FROM pages p WHERE p.workspace_id = ${a.workspaceId} AND ${this.visiblePages(a, vis)} AND p.id = ANY(${uuidArray(ids)})`);
     const ok = new Set(rows.map((r) => r.id));
     const keep = ids.filter((i) => ok.has(i));
     const keys = generateNKeysBetween(null, null, keep.length);
@@ -260,7 +260,7 @@ export class PersonalController {
       this.recentRows(a, vis, n),
       this.db.execute<SummaryRow & { updated_at: Date }>(sql`
         SELECT ${SUMMARY_COLS}, p.updated_at FROM pages p LEFT JOIN teamspaces t ON t.id = p.teamspace_id
-         WHERE ${this.visiblePages(a, vis)} AND p.updated_by = ${a.userId} AND p.kind <> 'row'
+         WHERE p.workspace_id = ${a.workspaceId} AND ${this.visiblePages(a, vis)} AND p.updated_by = ${a.userId} AND p.kind <> 'row'
          ORDER BY p.updated_at DESC LIMIT ${n * 2}`),
       this.db.execute<
         SummaryRow & { first_mentioned_at: Date; mentioned_by: string | null; block_id: string }

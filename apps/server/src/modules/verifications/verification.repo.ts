@@ -5,13 +5,14 @@ import type { VerificationDto } from '@libro/shared';
 import { sql } from 'drizzle-orm';
 import { iso, isoOrNull, ms } from '../../common/db/time.js';
 import type { UserRefs } from '../users/user-refs.js';
+import { PROVISIONAL } from '@libro/shared';
 
 // VRF-01~03 검증 상태 계산 (페이지 조회·검증 API·collab 저장이 같이 쓴다)
 
 /** VRF-01 "검증 후 수정됨" 기준: 블록의 30% 이상이 바뀌면 (D-VRF 잠정, 08) */
-export const VERIFY_MODIFIED_RATIO = 0.3;
+export const VERIFY_MODIFIED_RATIO = PROVISIONAL.verifyModifiedRatio; // D-VRF02
 /** VRF-02 만료 전 알림 (14일) */
-export const VERIFY_DUE_SOON_DAYS = 14;
+export const VERIFY_DUE_SOON_DAYS = PROVISIONAL.verifyDueSoonDays; // D-VRF03
 
 type Row = {
   verifier_id: string | null;

@@ -28,6 +28,7 @@ import {
 } from 'react';
 import { Link, NavLink } from 'react-router';
 import { logout } from '../../api/client';
+import { updateMe } from '../../api/me';
 import { useUnreadCount } from '../../api/notifications';
 import { useBootstrap } from '../../api/queries';
 import { NotificationList } from '../../features/notifications/NotificationList';
@@ -106,8 +107,12 @@ export function Sidebar({ onSearch, onNavigate, wide }: SidebarProps) {
       value: LANGUAGE,
       onValueChange: (l) => {
         if (l === LANGUAGE) return;
-        setLanguage(l as 'ko' | 'en');
-        location.reload();
+        const lang = l as 'ko' | 'en';
+        setLanguage(lang);
+        // UX-02 프로필에도 저장(다른 기기·브라우저가 따라옴). 저장이 실패해도 이 기기는 바꾼다
+        void updateMe({ locale: lang })
+          .catch(() => {})
+          .finally(() => location.reload());
       },
       // 언어 이름은 그 언어로 쓴다(번역하지 않는 고유 표기)
       options: [

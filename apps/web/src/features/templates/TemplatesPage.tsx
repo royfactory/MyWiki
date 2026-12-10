@@ -28,6 +28,7 @@ import {
 import { errorText, t } from '../../i18n';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { ReadOnlyDoc } from '../pages/ReadOnlyDoc';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 // TPL-01·02 템플릿 갤러리: 범위 탭 · 목록 · 미리 보기 · 사용(빈 페이지면 채우기, 아니면 새 페이지) · 관리(편집·삭제)
 
@@ -77,7 +78,11 @@ export function TemplatesPage() {
                     aria-hidden
                     className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center text-tertiary"
                   >
-                    {x.icon?.type === 'emoji' ? x.icon.value : <LayoutTemplate size={16} />}
+                    <PageIconGlyph
+                      icon={x.icon}
+                      size={18}
+                      fallback={<LayoutTemplate size={16} />}
+                    />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-ui-body font-semibold text-primary">

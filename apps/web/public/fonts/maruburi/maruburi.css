@@ -1,0 +1,15 @@
+/* 06 §3.1 명조(부리) 글꼴 마루 부리 직접 호스팅 (NAVER MaruBuri 2.000, SIL OFL 1.1 — OFL.md). woff2는 npm @kfonts/maruburi@0.1.0 */
+@font-face {
+  font-family: 'MaruBuri';
+  src: url('./MaruBuri-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MaruBuri';
+  src: url('./MaruBuri-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

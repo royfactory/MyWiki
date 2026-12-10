@@ -331,4 +331,40 @@ describe('PAGE-03 사이드바 트리', () => {
       JSON.parse(String(calls.find((c) => c.url.endsWith('/pages'))!.init.body)),
     ).toMatchObject({ private: true });
   });
+
+  it('PERM-03 제한된 페이지는 자물쇠 + 스크린리더 이름 "(제한된 페이지)", 공유받은 페이지 섹션에도 표시', async () => {
+    const prev = globalThis.fetch;
+    mockFetch((url, init) => {
+      if (url.includes(`/teamspaces/${TS.id}/tree`))
+        return json({
+          items: [item(1, '인사 기록', { inherit: false }), item(2, '잠근 규정', { locked: true })],
+          nextCursor: null,
+        });
+      if (url.includes('/shared-with-me'))
+        return json({
+          items: [
+            { ...item(30, '공유받은 기밀', { inherit: false }), teamspaceName: null, owner: null },
+          ],
+          nextCursor: null,
+        });
+      return prev(url, init);
+    });
+    renderRoutes(routes, '/');
+    const tree = await screen.findByRole('tree', { name: '팀스페이스' });
+    const restricted = await within(tree).findByRole('treeitem', {
+      name: '인사 기록 (제한된 페이지)',
+    });
+    expect(within(restricted).getByText('(제한된 페이지)', { exact: false })).toHaveClass(
+      'sr-only',
+    );
+    expect(
+      within(tree).getByRole('treeitem', { name: '잠근 규정 (잠긴 페이지)' }),
+    ).toBeInTheDocument();
+    const shared = await screen.findByRole('tree', { name: '공유받은 페이지' });
+    const sharedItem = within(shared).getByRole('treeitem', {
+      name: '공유받은 기밀 (제한된 페이지)',
+    });
+    // 자물쇠 아이콘(장식)은 숨기고 글자로 알린다
+    expect(sharedItem.querySelector('svg.lucide-lock')).toHaveAttribute('aria-hidden', 'true');
+  });
 });

@@ -13,6 +13,7 @@ import { SubjectSearch, useDebounced, type PickedSubject } from '../sharing/Subj
 import { Highlighted, pathText } from './Highlight';
 import { fmtDate, zonedDayStartIso } from '../../lib/format';
 import { dbPrefix } from '../../lib/pageTitle';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 // SRCH-02~04 전체 검색: 필터(팀스페이스·만든 사람·편집한 사람·수정일·종류·제목만·검증된 문서만), 구절 2개 강조, 더 보기
 
@@ -275,7 +276,7 @@ function HitCard({ h }: { h: SearchHit }) {
           aria-hidden
           className="inline-flex size-5 shrink-0 items-center justify-center text-tertiary"
         >
-          {h.page.icon?.type === 'emoji' ? h.page.icon.value : <FileText size={16} />}
+          <PageIconGlyph icon={h.page.icon} size={18} fallback={<FileText size={16} />} />
         </span>
         <Link
           to={`/p/${h.page.id}`}

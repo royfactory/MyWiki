@@ -73,7 +73,10 @@ export function CollabBanners({
         <Banner
           tone="info"
           icon={<Eye size={16} />}
-          {...(copyDoc ? { actions: <CopyButton text={copyDoc} /> } : {})}
+          // 오프라인 글을 잃은 안내가 있으면 "내용 복사"는 그쪽(이 기기의 글) 하나만 — 서버 문서 복사와 헷갈리지 않게
+          {...(copyDoc && state.unmerged === null
+            ? { actions: <CopyButton text={copyDoc} /> }
+            : {})}
         >
           {t('collab.nowReadOnly')}
         </Banner>

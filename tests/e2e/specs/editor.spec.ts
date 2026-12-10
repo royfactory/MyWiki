@@ -1,5 +1,20 @@
+import type { Locator, Page } from '@playwright/test';
+import type * as Y from 'yjs';
 import { createTeamspace, loginApi, uniq, type Session } from '../support/api';
-import { body, commit, compose, ime, keyDuringComposition, openFresh, paste, saveStatus, stored, textOf, types, walk } from '../support/editor';
+import {
+  body,
+  commit,
+  compose,
+  ime,
+  keyDuringComposition,
+  openFresh,
+  paste,
+  saveStatus,
+  stored,
+  textOf,
+  types,
+  walk,
+} from '../support/editor';
 import { expect, test } from '../support/fixtures';
 import { openDoc, until } from '../support/realtime';
 
@@ -13,14 +28,17 @@ test.beforeAll(async () => {
   // 원격 편집자(권나리)를 멤버로
   const { psql } = await import('../support/fixtures');
   const nari = psql(`SELECT id FROM users WHERE email='kwon.nari@sae-a.test'`);
-  await s.call('POST', `/teamspaces/${ts.id}/members`, { members: [{ subjectType: 'user', subjectId: nari }] });
+  await s.call('POST', `/teamspaces/${ts.id}/members`, {
+    members: [{ subjectType: 'user', subjectId: nari }],
+  });
 });
 test.afterAll(async () => s?.dispose());
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-async function openBlockMenu(page: import('@playwright/test').Page, target: import('@playwright/test').Locator) {
+async function openBlockMenu(page: Page, target: Locator) {
   const menu = page.getByRole('dialog', { name: '블록 메뉴' });
-  if (await menu.isVisible()) await page.getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' }).click();
+  if (await menu.isVisible())
+    await page.getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' }).click();
   await expect(menu).toHaveCount(0);
   await target.click();
   await target.hover();
@@ -28,14 +46,16 @@ async function openBlockMenu(page: import('@playwright/test').Page, target: impo
   await expect(menu).toBeVisible();
   return menu;
 }
-const slashMenu = (page: import('@playwright/test').Page) => page.getByRole('listbox', { name: '블록 추가' });
-async function slash(page: import('@playwright/test').Page, query: string, option: RegExp | string) {
+const slashMenu = (page: Page) => page.getByRole('listbox', { name: '블록 추가' });
+async function slash(page: Page, query: string, option: RegExp | string) {
   await page.keyboard.type(`/${query}`);
   await slashMenu(page).getByRole('option', { name: option }).first().click();
 }
 
 test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
-  test('BLK-01 슬래시로 문단·제목1~3·목록·번호·할 일·토글·인용·콜아웃·코드·구분선·표·목차를 넣고 저장된다', async ({ page }) => {
+  test('BLK-01 슬래시로 문단·제목1~3·목록·번호·할 일·토글·인용·콜아웃·코드·구분선·표·목차를 넣고 저장된다', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `블록종류 ${uniq()}`);
     const steps: Array<[string, RegExp, string | null]> = [
       ['h1', /^제목 1/, '제목하나'],
@@ -60,7 +80,10 @@ test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
     await page.keyboard.type('끝 문단');
     for (let i = 0; i < steps.length; i++) {
       const [q, opt, text] = steps[i]!;
-      await body(page).locator('p').filter({ hasText: new RegExp(`^PH${String(i).padStart(2, '0')}$`) }).click();
+      await body(page)
+        .locator('p')
+        .filter({ hasText: new RegExp(`^PH${String(i).padStart(2, '0')}$`) })
+        .click();
       await page.keyboard.press('End');
       for (let k = 0; k < 4; k++) await page.keyboard.press('Backspace');
       await slash(page, q, opt);
@@ -78,8 +101,28 @@ test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
     await expect(ed.locator('table')).toHaveCount(1);
     await expect(ed.getByRole('navigation', { name: '목차' })).toBeVisible();
     await expect(ed.locator('pre code')).toContainText('const a = 1;');
-    const want = ['heading', 'bulletList', 'orderedList', 'taskList', 'details', 'blockquote', 'callout', 'codeBlock', 'horizontalRule', 'table', 'toc'];
-    await expect.poll(async () => { const t = types(await stored(s, p.id)); return want.filter((w) => !t.includes(w)); }, { timeout: 10_000 }).toEqual([]);
+    const want = [
+      'heading',
+      'bulletList',
+      'orderedList',
+      'taskList',
+      'details',
+      'blockquote',
+      'callout',
+      'codeBlock',
+      'horizontalRule',
+      'table',
+      'toc',
+    ];
+    await expect
+      .poll(
+        async () => {
+          const t = types(await stored(s, p.id));
+          return want.filter((w) => !t.includes(w));
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual([]);
     const doc = await stored(s, p.id);
     const ids: string[] = [];
     for (const n of doc.content!) {
@@ -92,16 +135,33 @@ test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
     await expect(body(page).locator('pre code')).toContainText('const a = 1;');
   });
 
-  test('BLK-01 슬래시 메뉴에 하위 페이지·페이지 링크·이미지·파일·목차 항목이 있다', async ({ page }) => {
+  test('BLK-01 슬래시 메뉴에 하위 페이지·페이지 링크·이미지·파일·목차 항목이 있다', async ({
+    page,
+  }) => {
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `메뉴목록 ${uniq()}`);
     await page.keyboard.type('/');
     const opts = await slashMenu(page).getByRole('option').allTextContents();
-    for (const want of ['하위 페이지', '페이지 링크', '이미지', '파일', '목차', '표', '코드', '콜아웃', '토글']) {
-      expect(opts.some((o) => o.startsWith(want)), `${want} in ${opts.join('|')}`).toBe(true);
+    for (const want of [
+      '하위 페이지',
+      '페이지 링크',
+      '이미지',
+      '파일',
+      '목차',
+      '표',
+      '코드',
+      '콜아웃',
+      '토글',
+    ]) {
+      expect(
+        opts.some((o) => o.startsWith(want)),
+        `${want} in ${opts.join('|')}`,
+      ).toBe(true);
     }
   });
 
-  test('BLK-01 복제(Ctrl+D)는 새 blockId, 타입 전환(Ctrl+Alt+1)은 blockId 유지', async ({ page }) => {
+  test('BLK-01 복제(Ctrl+D)는 새 blockId, 타입 전환(Ctrl+Alt+1)은 blockId 유지', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `블록ID ${uniq()}`);
     await page.keyboard.type('원본 문단');
     await expect.poll(async () => textOf(await stored(s, p.id))).toContain('원본 문단');
@@ -112,14 +172,18 @@ test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
     expect((await stored(s, p.id)).content![0].attrs.blockId).toBe(id0);
     await page.keyboard.press('Control+d');
     await expect(body(page).locator('h1')).toHaveCount(2);
-    await expect.poll(async () => (await stored(s, p.id)).content!.filter((n) => n.type === 'heading').length).toBe(2);
+    await expect
+      .poll(async () => (await stored(s, p.id)).content!.filter((n) => n.type === 'heading').length)
+      .toBe(2);
     const hs = (await stored(s, p.id)).content!.filter((n) => n.type === 'heading');
     expect(hs.map((h) => h.attrs.blockId)).toContain(id0);
     expect(new Set(hs.map((h) => h.attrs.blockId)).size).toBe(2);
   });
 
   test('BLK-01 스키마에 없는 노드·속성은 서버가 저장 전에 제거한다', async () => {
-    const p = await (await import('../support/api')).createPage(s, { teamspaceId: ts.id }, `정화 ${uniq()}`);
+    const p = await (
+      await import('../support/api')
+    ).createPage(s, { teamspaceId: ts.id }, `정화 ${uniq()}`);
     const c = await openDoc(s, p.id);
     const Y = await import('yjs');
     const frag = c.doc.getXmlFragment('default');
@@ -143,11 +207,21 @@ test.describe('BLK-01 블록 종류 · blockId · 정화', () => {
 });
 
 test.describe('BLK-02 슬래시 명령', () => {
-  test('BLK-02 이름·한글 별칭·영문 별칭으로 거르고, listbox/option·aria-activedescendant를 가진다', async ({ page }) => {
+  test('BLK-02 이름·한글 별칭·영문 별칭으로 거르고, listbox/option·aria-activedescendant를 가진다', async ({
+    page,
+  }) => {
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `슬래시 ${uniq()}`);
     await page.keyboard.type('/제목');
     const names = async () => slashMenu(page).getByRole('option').allTextContents();
-    await expect.poll(names).toEqual(expect.arrayContaining([expect.stringMatching(/^제목 1/), expect.stringMatching(/^제목 2/), expect.stringMatching(/^제목 3/)]));
+    await expect
+      .poll(names)
+      .toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^제목 1/),
+          expect.stringMatching(/^제목 2/),
+          expect.stringMatching(/^제목 3/),
+        ]),
+      );
     for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace');
     await page.keyboard.type('heading');
     await expect.poll(names).toEqual(expect.arrayContaining([expect.stringMatching(/^제목 1/)]));
@@ -191,7 +265,11 @@ test.describe('BLK-02 슬래시 명령', () => {
     const recentCount = await slashMenu(page).evaluate((el) => {
       let n = 0;
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
-      for (let node = walker.nextNode() as Element | null; node; node = walker.nextNode() as Element | null) {
+      for (
+        let node = walker.nextNode() as Element | null;
+        node;
+        node = walker.nextNode() as Element | null
+      ) {
         if (node.getAttribute('role') === 'option') n++;
         else if (node.children.length === 0 && node.textContent?.trim() === '기본 블록') return n;
       }
@@ -200,7 +278,9 @@ test.describe('BLK-02 슬래시 명령', () => {
     expect(recentCount).toBe(5);
   });
 
-  test('BLK-02 Esc로 닫으면 입력한 글자는 그대로, 일치 없음 + 공백 2번으로도 닫힌다', async ({ page }) => {
+  test('BLK-02 Esc로 닫으면 입력한 글자는 그대로, 일치 없음 + 공백 2번으로도 닫힌다', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `닫기 ${uniq()}`);
     await page.keyboard.type('/제목');
     await expect(slashMenu(page)).toBeVisible();
@@ -216,7 +296,9 @@ test.describe('BLK-02 슬래시 명령', () => {
     await expect.poll(async () => textOf(await stored(s, p.id))).toContain('/없는블록');
   });
 
-  test('BLK-02 BLK-10 한글 조합 중 Enter는 슬래시 항목을 고르지 않고 조합을 깨지 않는다', async ({ page }) => {
+  test('BLK-02 BLK-10 한글 조합 중 Enter는 슬래시 항목을 고르지 않고 조합을 깨지 않는다', async ({
+    page,
+  }) => {
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `IME슬래시 ${uniq()}`);
     const cdp = await ime(page);
     await page.keyboard.type('/');
@@ -257,7 +339,8 @@ test.describe('BLK-04 마크다운 단축 입력', () => {
       if (['ul', 'ol', 'task', 'blockquote', 'details'].includes(kind)) {
         await page.keyboard.press('Enter');
         await page.keyboard.press('Control+End');
-        if ((await ed.evaluate((el) => (el.lastElementChild?.textContent ?? '').length)) > 0) await page.keyboard.press('Enter');
+        if ((await ed.evaluate((el) => (el.lastElementChild?.textContent ?? '').length)) > 0)
+          await page.keyboard.press('Enter');
       }
     }
     await page.keyboard.type('---');
@@ -274,7 +357,9 @@ test.describe('BLK-04 마크다운 단축 입력', () => {
     await expect(ed.locator('blockquote')).toContainText('blockquote글');
     await expect(ed.locator('hr')).toHaveCount(1);
     await expect(ed.locator('pre')).toContainText('code글');
-    await expect.poll(async () => types(await stored(s, p.id))).toEqual(expect.arrayContaining(['details', 'horizontalRule', 'codeBlock', 'taskList']));
+    await expect
+      .poll(async () => types(await stored(s, p.id)))
+      .toEqual(expect.arrayContaining(['details', 'horizontalRule', 'codeBlock', 'taskList']));
   });
 
   test('BLK-04 인라인 단축 **굵게** *기울임* `코드` ~~취소~~', async ({ page }) => {
@@ -304,22 +389,28 @@ test.describe('BLK-05 블록 핸들 · 메뉴', () => {
     await page.keyboard.type('첫 블록');
     await body(page).locator('p').first().hover();
     await expect(page.getByRole('button', { name: '아래에 블록 추가' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' }),
+    ).toBeVisible();
     await page.getByRole('button', { name: '아래에 블록 추가' }).click();
     await expect(slashMenu(page)).toBeVisible();
     await expect(body(page).locator('p')).toHaveCount(2);
   });
 
-  test('BLK-05 ⋮⋮ 메뉴: 삭제·복제·전환·색·블록 링크 복사·댓글·위/아래 이동, 전환은 내용 유지', async ({ page }) => {
+  test('BLK-05 ⋮⋮ 메뉴: 삭제·복제·전환·색·블록 링크 복사·댓글·위/아래 이동, 전환은 내용 유지', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `블록메뉴 ${uniq()}`);
     await page.keyboard.type('하나');
     await page.keyboard.press('Enter');
     await page.keyboard.type('둘');
     let menu = await openBlockMenu(page, body(page).locator('p').filter({ hasText: '둘' }));
     const opts = await menu.getByRole('option').allTextContents();
-    for (const w of ['삭제', '복제', '블록 링크 복사', '댓글', '위로 이동', '아래로 이동']) expect(opts.join('|'), w).toContain(w);
+    for (const w of ['삭제', '복제', '블록 링크 복사', '댓글', '위로 이동', '아래로 이동'])
+      expect(opts.join('|'), w).toContain(w);
     // 전환(텍스트 블록 종류)과 색(글자색·배경색)은 메뉴 안에 항목으로 바로 나온다
-    for (const w of ['텍스트', '제목 1', '글머리 목록', '할 일 목록', '인용', '토글', '콜아웃']) expect(opts, w).toContain(w);
+    for (const w of ['텍스트', '제목 1', '글머리 목록', '할 일 목록', '인용', '토글', '콜아웃'])
+      expect(opts, w).toContain(w);
     expect(opts.filter((o) => /글자색$/.test(o))).toHaveLength(9);
     expect(opts.filter((o) => /배경색$/.test(o))).toHaveLength(9);
     await menu.getByRole('option', { name: /위로 이동/ }).click();
@@ -329,8 +420,14 @@ test.describe('BLK-05 블록 핸들 · 메뉴', () => {
     await page.reload();
     await expect(page.getByRole('banner', { name: '상단 바' }).getByText('저장됨')).toBeVisible();
     menu = await openBlockMenu(page, body(page).locator('p').filter({ hasText: '둘' }));
-    test.info().annotations.push({ type: 'note', description: `두 번째 메뉴: ${(await menu.innerText()).replace(/\n+/g, '|').slice(0, 120)}` });
-    await menu.getByRole('option').filter({ hasText: /^인용$/ }).click();
+    test.info().annotations.push({
+      type: 'note',
+      description: `두 번째 메뉴: ${(await menu.innerText()).replace(/\n+/g, '|').slice(0, 120)}`,
+    });
+    await menu
+      .getByRole('option')
+      .filter({ hasText: /^인용$/ })
+      .click();
     await expect(body(page).locator('blockquote')).toHaveText('둘');
     // 블록 링크 복사 → …/p/<id>#b-<blockId>
     menu = await openBlockMenu(page, body(page).locator('blockquote'));
@@ -344,7 +441,8 @@ test.describe('BLK-05 블록 핸들 · 메뉴', () => {
       new MutationObserver((ms) => {
         for (const m of ms) {
           const el = m.target as HTMLElement;
-          if (m.attributeName === 'class' && el.classList?.contains('libro-block-highlight')) (window as any).__hl.push(el.textContent);
+          if (m.attributeName === 'class' && el.classList?.contains('libro-block-highlight'))
+            (window as any).__hl.push(el.textContent);
         }
       }).observe(document, { attributes: true, subtree: true, attributeFilter: ['class'] });
     });
@@ -359,7 +457,9 @@ test.describe('BLK-05 블록 핸들 · 메뉴', () => {
     await expect(body(page).locator('blockquote')).toHaveCount(0);
   });
 
-  test('BLK-05 키보드: Ctrl+Shift+↑↓ 이동, Ctrl+Alt+0~3 전환, Esc 블록 선택 후 Delete', async ({ page }) => {
+  test('BLK-05 키보드: Ctrl+Shift+↑↓ 이동, Ctrl+Alt+0~3 전환, Esc 블록 선택 후 Delete', async ({
+    page,
+  }) => {
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `블록키 ${uniq()}`);
     await page.keyboard.type('A줄');
     await page.keyboard.press('Enter');
@@ -395,7 +495,9 @@ test.describe('BLK-06 드래그 앤 드롭 · 중첩', () => {
     await expect(ps.first()).toHaveText('삼');
   });
 
-  test('BLK-06 블록을 사이드바의 다른 페이지 위에 놓으면 그 페이지 끝으로 옮기고 원래 페이지에서는 지운다', async ({ page }) => {
+  test('BLK-06 블록을 사이드바의 다른 페이지 위에 놓으면 그 페이지 끝으로 옮기고 원래 페이지에서는 지운다', async ({
+    page,
+  }) => {
     const { createPage } = await import('../support/api');
     const target = await createPage(s, { teamspaceId: ts.id }, `받는페이지 ${uniq()}`);
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `보내는페이지 ${uniq()}`);
@@ -404,16 +506,27 @@ test.describe('BLK-06 드래그 앤 드롭 · 중첩', () => {
     await page.keyboard.type('옮길 블록');
     await expect.poll(async () => textOf(await stored(s, p.id))).toContain('옮길 블록');
     await body(page).locator('p').filter({ hasText: '옮길 블록' }).hover();
-    const row = page.getByRole('navigation', { name: '사이드바' }).getByRole('treeitem', { name: target.title, exact: true });
+    const row = page
+      .getByRole('navigation', { name: '사이드바' })
+      .getByRole('treeitem', { name: target.title, exact: true });
     await expect(row).toBeVisible();
-    await page.getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' }).dragTo(row.locator('.tree-row').first());
-    await expect(page.getByText(new RegExp(`블록 1개를 '${target.title}'\\(으\\)로 옮겼습니다`))).toBeVisible();
+    await page
+      .getByRole('button', { name: '끌어서 옮기기 · 클릭해 메뉴 열기' })
+      .dragTo(row.locator('.tree-row').first());
+    await expect(
+      page.getByText(new RegExp(`블록 1개를 '${target.title}'\\(으\\)로 옮겼습니다`)),
+    ).toBeVisible();
     await expect(body(page)).not.toContainText('옮길 블록');
     await expect.poll(async () => textOf(await stored(s, target.id))).toContain('옮길 블록');
     await expect.poll(async () => textOf(await stored(s, p.id))).not.toContain('옮길 블록');
     // 편집 권한 없는 페이지(시드 '바이어 목록', 한유나는 보기)에는 놓을 수 없다
-    const sales = (await import('../support/fixtures')).psql(`SELECT id FROM pages WHERE title='바이어 목록'`);
-    const denied = await s.call('POST', `/pages/${p.id}/blocks/move-to`, { targetPageId: sales, blockIds: [(await stored(s, p.id)).content![0].attrs.blockId] });
+    const sales = (await import('../support/fixtures')).psql(
+      `SELECT id FROM pages WHERE title='바이어 목록'`,
+    );
+    const denied = await s.call('POST', `/pages/${p.id}/blocks/move-to`, {
+      targetPageId: sales,
+      blockIds: [(await stored(s, p.id)).content![0].attrs.blockId],
+    });
     expect(denied.status).toBeGreaterThanOrEqual(400);
   });
 
@@ -438,7 +551,9 @@ test.describe('BLK-06 드래그 앤 드롭 · 중첩', () => {
       });
       return max;
     });
-    test.info().annotations.push({ type: 'metric', description: `Tab 12회 후 최대 목록 깊이 ${depth}` });
+    test
+      .info()
+      .annotations.push({ type: 'metric', description: `Tab 12회 후 최대 목록 깊이 ${depth}` });
     expect(depth).toBeLessThanOrEqual(11); // 최상위 1 + 중첩 10
     expect(depth).toBeGreaterThanOrEqual(10);
     await page.keyboard.press('Shift+Tab');
@@ -461,40 +576,64 @@ test.describe('BLK-06 드래그 앤 드롭 · 중첩', () => {
     void p;
   });
 
-  test('BLK-06 토글 접힘 상태는 사용자별로 기억하고 문서에 저장하지 않는다', async ({ page, browser }) => {
+  test('BLK-06 토글 접힘 상태는 사용자별로 기억하고 문서에 저장하지 않는다', async ({
+    page,
+    browser,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `토글기억 ${uniq()}`);
     await page.keyboard.type('>> 머리');
     await page.keyboard.press('Enter');
     await page.keyboard.type('속 내용');
     await expect.poll(async () => textOf(await stored(s, p.id))).toContain('속 내용');
-    const toggleBtn = body(page).getByRole('button', { name: /접기|펼치기/ }).first();
+    const toggleBtn = body(page)
+      .getByRole('button', { name: /접기|펼치기/ })
+      .first();
     const before = await toggleBtn.getAttribute('aria-label');
     // 토글 버튼 위를 <summary>가 덮고 있어 실제 클릭이 버튼에 닿지 않는다 → 키보드로 연다(관찰 사항으로 보고)
-    const clickable = await toggleBtn.click({ trial: true, timeout: 2_000 }).then(() => true, () => false);
-    test.info().annotations.push({ type: 'note', description: `토글 버튼 마우스 클릭 가능: ${clickable}` });
+    const clickable = await toggleBtn.click({ trial: true, timeout: 2_000 }).then(
+      () => true,
+      () => false,
+    );
+    test
+      .info()
+      .annotations.push({ type: 'note', description: `토글 버튼 마우스 클릭 가능: ${clickable}` });
     if (clickable) await toggleBtn.click();
     else await toggleBtn.dispatchEvent('click');
-    const after = await body(page).getByRole('button', { name: /접기|펼치기/ }).first().getAttribute('aria-label');
+    const after = await body(page)
+      .getByRole('button', { name: /접기|펼치기/ })
+      .first()
+      .getAttribute('aria-label');
     expect(after).not.toBe(before);
     const docBefore = JSON.stringify(await stored(s, p.id));
     await page.reload();
-    await expect(body(page).getByRole('button', { name: /접기|펼치기/ }).first()).toHaveAttribute('aria-label', after!);
+    await expect(
+      body(page)
+        .getByRole('button', { name: /접기|펼치기/ })
+        .first(),
+    ).toHaveAttribute('aria-label', after!);
     // 문서에는 접힘 상태가 저장되지 않는다(다른 사용자에게 기본값)
     expect(JSON.stringify(await stored(s, p.id))).toBe(docBefore);
     const other = await browser.newContext({ timezoneId: 'Asia/Seoul' });
     const op = await other.newPage();
     const { loginUi } = await import('../support/api');
     await loginUi(op, 'kwon.nari', `p/${p.id}`);
-    await expect(body(op).getByRole('button', { name: /접기|펼치기/ }).first()).toHaveAttribute('aria-label', before!);
+    await expect(
+      body(op)
+        .getByRole('button', { name: /접기|펼치기/ })
+        .first(),
+    ).toHaveAttribute('aria-label', before!);
     await other.close();
   });
 });
 
 test.describe('BLK-07 붙여넣기 · 변환', () => {
-  test('BLK-07 HTML을 스키마 블록으로 바꾸고, 지원하지 않는 서식은 버리되 텍스트는 유지', async ({ page }) => {
+  test('BLK-07 HTML을 스키마 블록으로 바꾸고, 지원하지 않는 서식은 버리되 텍스트는 유지', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `HTML붙여넣기 ${uniq()}`);
     await paste(page, {
-      'text/html': '<h2>붙인 제목</h2><ul><li>항목<b>굵게</b></li></ul><p><font color="red" face="Comic">폰트글</font><marquee>흐름글</marquee><span style="color:red" onclick="x()">스타일글</span></p><script>alert(1)</script>',
+      'text/html':
+        '<h2>붙인 제목</h2><ul><li>항목<b>굵게</b></li></ul><p><font color="red" face="Comic">폰트글</font><marquee>흐름글</marquee><span style="color:red" onclick="x()">스타일글</span></p><script>alert(1)</script>',
       'text/plain': '붙인 제목 항목굵게 폰트글 흐름글 스타일글',
     });
     const ed = body(page);
@@ -506,9 +645,13 @@ test.describe('BLK-07 붙여넣기 · 변환', () => {
     expect(JSON.stringify(await stored(s, p.id))).not.toMatch(/alert|onclick|marquee/);
   });
 
-  test('BLK-07 일반 텍스트의 마크다운을 블록으로, 스프레드시트 셀 범위는 표로', async ({ page }) => {
+  test('BLK-07 일반 텍스트의 마크다운을 블록으로, 스프레드시트 셀 범위는 표로', async ({
+    page,
+  }) => {
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `MD붙여넣기 ${uniq()}`);
-    await paste(page, { 'text/plain': '# 큰제목\n\n- 가\n- 나\n\n1. 하나\n\n> 인용\n\n**굵게** 글' });
+    await paste(page, {
+      'text/plain': '# 큰제목\n\n- 가\n- 나\n\n1. 하나\n\n> 인용\n\n**굵게** 글',
+    });
     const ed = body(page);
     await expect(ed.locator('h1')).toHaveText('큰제목');
     await expect(ed.locator('ul li')).toHaveCount(2);
@@ -517,7 +660,11 @@ test.describe('BLK-07 붙여넣기 · 변환', () => {
     await expect(ed.locator('strong')).toHaveText('굵게');
     await page.keyboard.press('Control+End');
     await page.keyboard.press('Enter');
-    await paste(page, { 'text/plain': '이름\t부서\n김\t영업\n이\tIT', 'text/html': '<table><tr><td>이름</td><td>부서</td></tr><tr><td>김</td><td>영업</td></tr><tr><td>이</td><td>IT</td></tr></table>' });
+    await paste(page, {
+      'text/plain': '이름\t부서\n김\t영업\n이\tIT',
+      'text/html':
+        '<table><tr><td>이름</td><td>부서</td></tr><tr><td>김</td><td>영업</td></tr><tr><td>이</td><td>IT</td></tr></table>',
+    });
     await expect(ed.locator('table tr')).toHaveCount(3);
     await expect(ed.locator('table')).toContainText('영업');
   });
@@ -527,15 +674,21 @@ test.describe('BLK-07 붙여넣기 · 변환', () => {
     await page.evaluate(async () => {
       const html = new Blob(['<h1>제목아님</h1><b>굵지않음</b>'], { type: 'text/html' });
       const text = new Blob(['# 제목아님 **굵지않음**'], { type: 'text/plain' });
-      await navigator.clipboard.write([new ClipboardItem({ 'text/html': html, 'text/plain': text })]);
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'text/html': html, 'text/plain': text }),
+      ]);
     });
     await page.keyboard.press('Control+Shift+v');
     await expect(body(page)).toContainText('제목아님');
     await expect(body(page).locator('h1, strong')).toHaveCount(0);
   });
 
-  test('BLK-07 URL만 붙여넣으면 "링크 · 북마크 카드" 선택 메뉴, 내부 페이지 URL은 페이지 멘션', async ({ page }) => {
-    const target = await (await import('../support/api')).createPage(s, { teamspaceId: ts.id }, `멘션대상 ${uniq()}`);
+  test('BLK-07 URL만 붙여넣으면 "링크 · 북마크 카드" 선택 메뉴, 내부 페이지 URL은 페이지 멘션', async ({
+    page,
+  }) => {
+    const target = await (
+      await import('../support/api')
+    ).createPage(s, { teamspaceId: ts.id }, `멘션대상 ${uniq()}`);
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `URL붙여넣기 ${uniq()}`);
     await paste(page, { 'text/plain': 'https://www.example.com/path?q=1' });
     const menu = page.getByRole('menu', { name: '붙여넣기 방식' });
@@ -558,7 +711,9 @@ test.describe('BLK-07 붙여넣기 · 변환', () => {
 });
 
 test.describe('BLK-08 코드 · 표 · 목차', () => {
-  test('BLK-08 코드: 언어 선택(기본 일반 텍스트), 구문 강조, 복사, 줄바꿈 토글, Tab은 들여쓰기', async ({ page }) => {
+  test('BLK-08 코드: 언어 선택(기본 일반 텍스트), 구문 강조, 복사, 줄바꿈 토글, Tab은 들여쓰기', async ({
+    page,
+  }) => {
     await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `코드 ${uniq()}`);
     await slash(page, 'code', /^코드/);
     await page.keyboard.type('function f() {');
@@ -584,7 +739,9 @@ test.describe('BLK-08 코드 · 표 · 목차', () => {
     await expect(wrap).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
   });
 
-  test('BLK-08 단순 표: 행·열 추가·삭제, 머리글 행·열 토글, 셀 안 인라인 서식', async ({ page }) => {
+  test('BLK-08 단순 표: 행·열 추가·삭제, 머리글 행·열 토글, 셀 안 인라인 서식', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `표 ${uniq()}`);
     await slash(page, 'table', /^표.*단순 표/);
     const table = body(page).locator('table');
@@ -616,7 +773,9 @@ test.describe('BLK-08 코드 · 표 · 목차', () => {
   });
 
   test('BLK-08 단순 표 최대 50열 × 500행을 서버가 지킨다', async () => {
-    const p = await (await import('../support/api')).createPage(s, { teamspaceId: ts.id }, `큰표 ${uniq()}`);
+    const p = await (
+      await import('../support/api')
+    ).createPage(s, { teamspaceId: ts.id }, `큰표 ${uniq()}`);
     const c = await openDoc(s, p.id);
     const Y = await import('yjs');
     const mk = (rows: number, cols: number) => {
@@ -636,7 +795,11 @@ test.describe('BLK-08 코드 · 표 · 목차', () => {
     };
     const frag = c.doc.getXmlFragment('default');
     c.doc.transact(() => frag.insert(frag.length, [mk(2, 55)]));
-    await until(async () => types(await stored(s, p.id)).includes('table') || c.closed !== null, 10_000, 'saved');
+    await until(
+      async () => types(await stored(s, p.id)).includes('table') || c.closed !== null,
+      10_000,
+      'saved',
+    );
     const doc = await stored(s, p.id);
     let maxCols = 0;
     walk(doc, (n) => {
@@ -674,7 +837,9 @@ test.describe('BLK-08 코드 · 표 · 목차', () => {
 });
 
 test.describe('BLK-09 실행 취소 · 자동 저장', () => {
-  test('BLK-09 Ctrl+Z / Ctrl+Shift+Z, 저장 버튼 없이 저장 상태 표시, 새로 고쳐도 남는다', async ({ page }) => {
+  test('BLK-09 Ctrl+Z / Ctrl+Shift+Z, 저장 버튼 없이 저장 상태 표시, 새로 고쳐도 남는다', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `저장 ${uniq()}`);
     await expect(page.getByRole('button', { name: /^저장$/ })).toHaveCount(0);
     await page.keyboard.type('첫 문장');
@@ -690,11 +855,17 @@ test.describe('BLK-09 실행 취소 · 자동 저장', () => {
     await expect(body(page)).toContainText('지울 문장');
   });
 
-  test('BLK-09 오프라인이면 "오프라인 — 변경 N개 대기", 다시 연결되면 저장됨, 저장 안 된 변경이 있으면 탭 닫기 확인', async ({ page, context }) => {
+  test('BLK-09 오프라인이면 "오프라인 — 변경 N개 대기", 다시 연결되면 저장됨, 저장 안 된 변경이 있으면 탭 닫기 확인', async ({
+    page,
+    context,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `오프라인 ${uniq()}`);
     await context.setOffline(true);
     await page.keyboard.type('오프라인에서 쓴 글');
-    await expect(saveStatus(page).getByText(/오프라인 — 변경 \d+개 대기|오프라인/)).toBeVisible({ timeout: 15_000 });
+    // 이동 경로의 페이지 제목에도 '오프라인'이 들어 있어 저장 상태 문구만 고른다(QA4: 오프라인 감지가 즉시라 sr-only 상태와 함께 보인다)
+    await expect(saveStatus(page).getByText(/오프라인 — 변경 \d+개 대기/)).toBeVisible({
+      timeout: 15_000,
+    });
     // 저장 안 된 변경 → beforeunload
     let dialog: string | null = null;
     page.once('dialog', async (d) => {
@@ -706,7 +877,9 @@ test.describe('BLK-09 실행 취소 · 자동 저장', () => {
     // 다시 연결
     await context.setOffline(false);
     await expect(saveStatus(page).getByText('저장됨')).toBeVisible({ timeout: 30_000 });
-    await expect.poll(async () => textOf(await stored(s, p.id)), { timeout: 15_000 }).toContain('오프라인에서 쓴 글');
+    await expect
+      .poll(async () => textOf(await stored(s, p.id)), { timeout: 15_000 })
+      .toContain('오프라인에서 쓴 글');
   });
 });
 
@@ -725,7 +898,9 @@ test.describe('BLK-10 한글 IME', () => {
     await expect.poll(async () => textOf(await stored(s, p.id))).toBe('한글');
   });
 
-  test('BLK-10 다른 사람의 원격 변경이 조합 위치 근처에 들어와도 조합 중인 글자가 사라지지 않는다', async ({ page }) => {
+  test('BLK-10 다른 사람의 원격 변경이 조합 위치 근처에 들어와도 조합 중인 글자가 사라지지 않는다', async ({
+    page,
+  }) => {
     const p = await openFresh(page, s, HANDLE, { teamspaceId: ts.id }, `IME원격 ${uniq()}`);
     await page.keyboard.type('앞글 ');
     await expect.poll(async () => textOf(await stored(s, p.id))).toBe('앞글 ');
@@ -735,12 +910,13 @@ test.describe('BLK-10 한글 IME', () => {
     const cdp = await ime(page);
     await compose(cdp, ['ㄷ', '다', '닭']);
     // 원격: 같은 문단 맨 앞에 글자 삽입
-    const Y = await import('yjs');
-    const para = remote.doc.getXmlFragment('default').get(0) as InstanceType<typeof Y.XmlElement>;
-    (para.get(0) as InstanceType<typeof Y.XmlText>).insert(0, '원격');
+    const para = remote.doc.getXmlFragment('default').get(0) as Y.XmlElement;
+    (para.get(0) as Y.XmlText).insert(0, '원격');
     await new Promise((r) => setTimeout(r, 500));
     const during = await body(page).innerText();
-    test.info().annotations.push({ type: 'note', description: `조합 중 화면: ${JSON.stringify(during)}` });
+    test
+      .info()
+      .annotations.push({ type: 'note', description: `조합 중 화면: ${JSON.stringify(during)}` });
     await compose(cdp, ['닭']);
     await commit(cdp, '닭');
     await expect(body(page).locator('p').first()).toHaveText('원격앞글 닭');

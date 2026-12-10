@@ -102,6 +102,7 @@ export async function insertPage(
   const id = p.id ?? uuidv7();
   // M3·M4 보안 중간 3: 클라이언트가 정한 ID는 한 번도 쓰인 적 없어야 한다 (페이지·DB 행 공통, DB 트리거 0008도 막는다)
   if (p.id) {
+    // tenant-scope: 페이지 ID는 전역 고유 — 다른 워크스페이스에서 쓰인 ID도 거부해야 한다
     const { rows } = await tx.execute(sql`
       SELECT 1 FROM pages WHERE id = ${p.id} UNION ALL SELECT 1 FROM page_tombstones WHERE id = ${p.id} LIMIT 1`);
     if (rows.length) throw new DomainError('CONFLICT', '쓸 수 없는 페이지 ID입니다');

@@ -225,7 +225,7 @@ export class SearchController {
           db_text: string;
           verified: boolean;
         }>(sql`
-          SELECT page_id, body_text, block_offsets, block_ids, comment_text, db_text, verified FROM search_docs WHERE page_id = ANY(${uuidArray(ids)})`)
+          SELECT page_id, body_text, block_offsets, block_ids, comment_text, db_text, verified FROM search_docs WHERE workspace_id = ${a.workspaceId} AND page_id = ANY(${uuidArray(ids)})`)
       : { rows: [] };
     const byId = new Map(docs.map((d) => [d.page_id, d]));
     const refs = await this.users.load(

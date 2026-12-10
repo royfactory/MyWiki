@@ -10,8 +10,15 @@ import {
   selectBlock,
   selectSibling,
 } from './block-ops.js';
+import {
+  moveTableCommand,
+  TABLE_MOVE_ANNOUNCE,
+  type TableAnnounceKind,
+  type TableMoveDir,
+} from './table-move.js';
 
-export type AnnounceKind = 'movedUp' | 'movedDown' | 'duplicated' | 'deleted' | 'blockSelected';
+export type AnnounceKind =
+  'movedUp' | 'movedDown' | 'duplicated' | 'deleted' | 'blockSelected' | TableAnnounceKind;
 
 export interface LibroKeymapOptions {
   /** Ctrl+Shift+K 링크 (선택 툴바의 링크 입력을 연다) */
@@ -65,7 +72,19 @@ export const LibroKeymap = Extension.create<LibroKeymapOptions>({
     };
     const heading = (level: 1 | 2 | 3) => () =>
       !composing() && this.editor.chain().focus().setHeading({ level }).run();
+    // BLK-08 셀 안에서 Ctrl/Cmd+Alt+↑↓←→ = 행·열 이동 (표 밖이면 넘긴다)
+    const tableMove = (dir: TableMoveDir) => () => {
+      if (composing()) return false;
+      const { state, view } = this.editor;
+      if (!moveTableCommand(dir)(state, view.dispatch)) return false;
+      this.options.announce(TABLE_MOVE_ANNOUNCE[dir]);
+      return true;
+    };
     return {
+      'Mod-Alt-ArrowUp': tableMove('up'),
+      'Mod-Alt-ArrowDown': tableMove('down'),
+      'Mod-Alt-ArrowLeft': tableMove('left'),
+      'Mod-Alt-ArrowRight': tableMove('right'),
       'Mod-Alt-0': () => !composing() && this.editor.chain().focus().setParagraph().run(),
       'Mod-Alt-1': heading(1),
       'Mod-Alt-2': heading(2),

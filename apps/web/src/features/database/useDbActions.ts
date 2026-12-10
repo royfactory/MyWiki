@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import {
   bulkRows,
   createRow,
+  ensureRowUsers,
   findRow,
   insertRows,
   patchRowValues,
@@ -16,6 +17,7 @@ import {
 } from '../../api/databases';
 import { qk } from '../../api/keys';
 import { errorText, t } from '../../i18n';
+import { useSession } from '../../stores/session';
 import { FOCUS_RESEND_MS, sendCellFocus, useViewOverrides } from './store';
 
 // DB-07 셀 쓰기(낙관적 → 실패하면 되돌리고 토스트), 행 추가·삭제, 보기 설정 저장(편집 미만은 임시)
@@ -79,6 +81,15 @@ export function useDbActions(db: DatabaseDto) {
           ...(opts.afterRowId ? { afterRowId: opts.afterRowId } : {}),
           ...(opts.beforeRowId ? { beforeRowId: opts.beforeRowId } : {}),
         });
+        // DB-06 옆 패널이 바로 쓰도록 행 조회 캐시를 채우고, 사람 값(템플릿 $me 등)의 이름을 넣는다
+        qc.setQueryData(qk.dbRow(db.id, res.row.id), res.row);
+        const me = useSession.getState().me;
+        ensureRowUsers(
+          qc,
+          db.id,
+          [res.row],
+          me ? [{ id: me.id, name: me.name, avatarUrl: me.avatarUrl }] : [],
+        );
         if (opts.groupKey !== undefined)
           void qc.invalidateQueries({ queryKey: qk.dbRowsOf(db.id) });
         qc.setQueryData<DatabaseDto>(qk.database(db.id), (d) =>

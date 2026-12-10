@@ -744,6 +744,89 @@ describe('IO-05 PDF 내보내기', () => {
   }, 60_000);
 });
 
+describe('IO-05 PDF 선택 글꼴 (06 §3.1)', () => {
+  /** PDF에 내장된 글꼴 이름 (BaseFont·FontDescriptor FontName, 부분 집합 접두사 `ABCDEF+` 제외) */
+  const fontNames = (pdf: Buffer) =>
+    [
+      ...pdf
+        .toString('latin1')
+        .matchAll(/\/(?:BaseFont|FontName)\s*\/(?:[A-Z]{6}\+)?([^\s/\]>]+)/g),
+    ].map((m) => m[1]!);
+  const page = async (
+    title: string,
+    blocks: Array<{ type: string; [k: string]: unknown }>,
+    font?: 'serif' | 'mono',
+  ) => {
+    const p = await han.api('POST', '/pages', { private: true, title });
+    const id = p.body.page.id as string;
+    if (font) expect((await han.api('PATCH', `/pages/${id}`, { font })).status).toBe(200);
+    await new CollabCommandClient({
+      baseUrl: h.config.LIBRO_COLLAB_INTERNAL_URL,
+      token: h.config.LIBRO_INTERNAL_TOKEN,
+    }).send(id, {
+      type: 'append_blocks',
+      payload: { blocks },
+      actorId: han.userId,
+      reason: 'template',
+    });
+    return id;
+  };
+  const pdfOf = async (pid: string) => {
+    const job = await runExport(han, { kind: 'pdf', pageId: pid });
+    expect(job.status, JSON.stringify(job.error)).toBe('done');
+    return download(han, job.id);
+  };
+
+  it('IO-05 코드 블록·인라인 코드는 D2Coding, 명조 페이지는 마루 부리를 내장한다 (기본 페이지는 Pretendard만)', async () => {
+    const code = await page('코드 페이지', [
+      {
+        type: 'codeBlock',
+        attrs: { language: 'ts' },
+        content: [{ type: 'text', text: 'const x = 1;' }],
+      },
+      { type: 'paragraph', content: [{ type: 'text', text: 'npm i', marks: [{ type: 'code' }] }] },
+    ]);
+    const codeFonts = fontNames(await pdfOf(code));
+    expect(
+      codeFonts.some((f) => /D2Coding/i.test(f)),
+      codeFonts.join(','),
+    ).toBe(true);
+    expect(
+      codeFonts.some((f) => /Pretendard/i.test(f)),
+      codeFonts.join(','),
+    ).toBe(true);
+    expect(codeFonts.some((f) => /MaruBuri/i.test(f))).toBe(false);
+
+    const serif = await page(
+      '명조 페이지',
+      [{ type: 'paragraph', content: [{ type: 'text', text: '부리 글꼴로 인쇄되는 본문' }] }],
+      'serif',
+    );
+    const serifFonts = fontNames(await pdfOf(serif));
+    expect(
+      serifFonts.some((f) => /MaruBuri/i.test(f)),
+      serifFonts.join(','),
+    ).toBe(true);
+    expect(serifFonts.some((f) => /D2Coding/i.test(f))).toBe(false);
+
+    const mono = await page(
+      '고정폭 페이지',
+      [{ type: 'paragraph', content: [{ type: 'text', text: '고정폭 본문' }] }],
+      'mono',
+    );
+    expect(fontNames(await pdfOf(mono)).some((f) => /D2Coding/i.test(f))).toBe(true);
+
+    const plain = await page('기본 페이지', [
+      { type: 'paragraph', content: [{ type: 'text', text: '기본 글꼴' }] },
+    ]);
+    const plainFonts = fontNames(await pdfOf(plain));
+    expect(
+      plainFonts.some((f) => /D2Coding|MaruBuri/i.test(f)),
+      plainFonts.join(','),
+    ).toBe(false);
+  }, 120_000);
+});
+
 describe('IO-06 백그라운드 작업', () => {
   it('IO-06 사용자당 동시 작업 3개, 넘으면 429 JOB_LIMIT', async () => {
     const pid = await pageId(h, '바이어 목록');

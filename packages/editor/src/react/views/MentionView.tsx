@@ -1,6 +1,7 @@
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import { FileText } from 'lucide-react';
 import { useEditorServices } from '../services.js';
+import { PageIconImage } from './PageIconImage.js';
 
 /** 06 §5.3 사람 멘션 칩(bg.mention, 나는 bg.mention-me)·페이지 멘션(아이콘 + 제목)·날짜 */
 export function MentionView({ node }: ReactNodeViewProps) {
@@ -21,7 +22,14 @@ export function MentionView({ node }: ReactNodeViewProps) {
           }}
           className={missing ? 'text-tertiary no-underline' : page?.trashed ? 'line-through' : ''}
         >
-          {page?.emoji ? (
+          {page?.iconFileId && !missing ? (
+            <PageIconImage
+              fileId={page.iconFileId}
+              size={16}
+              className="mr-0.5 align-[-3px]"
+              fallback={<FileText aria-hidden size={14} className="mr-0.5 inline align-[-2px]" />}
+            />
+          ) : page?.emoji ? (
             <span aria-hidden>{page.emoji} </span>
           ) : (
             <FileText aria-hidden size={14} className="mr-0.5 inline align-[-2px]" />

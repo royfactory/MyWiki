@@ -1,4 +1,12 @@
-import type { FavoriteItem, PageDto, TreeItem, TreeItemEvent, TreeResponse } from '@libro/shared';
+import type {
+  BacklinksResponse,
+  FavoriteItem,
+  PageDto,
+  ResolvedPage,
+  TreeItem,
+  TreeItemEvent,
+  TreeResponse,
+} from '@libro/shared';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { qk } from './keys';
 
@@ -106,24 +114,59 @@ export function patchPageEverywhere(
         : x,
     ),
   );
-  qc.setQueryData<PageDto>(qk.page(pageId), (p) => {
-    if (!p) return p;
+  // 이 페이지 자신 + 이동 경로에 이 페이지가 있는(하위) 열린 페이지들 (QA4 P2: 부모 제목이 자식 이동 경로에 바로)
+  for (const [key, p] of qc.getQueriesData<PageDto>({ queryKey: qk.pageAll })) {
+    if (!p || !p.breadcrumb || key.length !== 2) continue;
+    const self = p.id === pageId;
+    const inCrumb = p.breadcrumb.items.some((i) => !i.hidden && i.id === pageId);
+    if (!self && !inCrumb) continue;
     const next = { ...p };
-    if (changes.title !== undefined) next.title = changes.title;
-    if (changes.icon !== undefined) next.icon = changes.icon;
-    // 이동 경로의 자기 자신 항목도 같이
-    next.breadcrumb = {
-      ...p.breadcrumb,
-      items: p.breadcrumb.items.map((i) =>
-        !i.hidden && i.id === pageId
+    if (self && changes.title !== undefined) next.title = changes.title;
+    if (self && changes.icon !== undefined) next.icon = changes.icon;
+    if (inCrumb)
+      next.breadcrumb = {
+        ...p.breadcrumb,
+        items: p.breadcrumb.items.map((i) =>
+          !i.hidden && i.id === pageId
+            ? {
+                ...i,
+                ...(changes.title !== undefined ? { title: changes.title } : {}),
+                ...(changes.icon !== undefined ? { icon: changes.icon } : {}),
+              }
+            : i,
+        ),
+      };
+    qc.setQueryData<PageDto>(key, next);
+  }
+  // QA6 PAGE-02: 본문·댓글의 멘션·페이지 링크(pageRef 캐시 — usePageRef·resolve 배치·댓글 pageRefs 시드)와
+  // 이 페이지를 언급한 곳 목록(열린 모든 backlinks 캐시의 그 항목)에도 제목·아이콘을 바로 (같은 값이면 그대로)
+  if (changes.title === undefined && changes.icon === undefined) return;
+  qc.setQueryData<ResolvedPage>(qk.pageRef(pageId.toLowerCase()), (r) =>
+    r && r.state !== 'inaccessible'
+      ? {
+          ...r,
+          ...(changes.title !== undefined ? { title: changes.title } : {}),
+          ...(changes.icon !== undefined ? { icon: changes.icon } : {}),
+        }
+      : r,
+  );
+  const lower = pageId.toLowerCase();
+  for (const [key, b] of qc.getQueriesData<BacklinksResponse>({ queryKey: ['backlinks'] })) {
+    if (!b?.items.some((i) => i.page.id.toLowerCase() === lower)) continue;
+    qc.setQueryData<BacklinksResponse>(key, {
+      ...b,
+      items: b.items.map((i) =>
+        i.page.id.toLowerCase() === lower
           ? {
               ...i,
-              ...(changes.title !== undefined ? { title: changes.title } : {}),
-              ...(changes.icon !== undefined ? { icon: changes.icon } : {}),
+              page: {
+                ...i.page,
+                ...(changes.title !== undefined ? { title: changes.title } : {}),
+                ...(changes.icon !== undefined ? { icon: changes.icon } : {}),
+              },
             }
           : i,
       ),
-    };
-    return next;
-  });
+    });
+  }
 }

@@ -140,7 +140,7 @@ export class TemplatesController {
     const ts = Object.keys(subj.teamspaces);
     return sql`(scope IN ('builtin', 'workspace')
       OR (scope = 'teamspace' AND teamspace_id = ANY(${`{${ts.join(',')}}`}::uuid[])
-          AND teamspace_id IN (SELECT id FROM teamspaces WHERE deleted_at IS NULL))
+          AND teamspace_id IN (SELECT id FROM teamspaces WHERE workspace_id = ${a.workspaceId} AND deleted_at IS NULL))
       OR (scope = 'user' AND owner_user_id = ${a.userId}))`;
   }
 
@@ -248,7 +248,9 @@ export class TemplatesController {
     if (body.description !== undefined) set.push(sql`description = ${body.description}`);
     if (body.icon !== undefined)
       set.push(sql`icon = ${body.icon ? JSON.stringify(body.icon) : null}::jsonb`);
-    await this.db.execute(sql`UPDATE templates SET ${sql.join(set, sql`, `)} WHERE id = ${id}`);
+    await this.db.execute(
+      sql`UPDATE templates SET ${sql.join(set, sql`, `)} WHERE workspace_id = ${a.workspaceId} AND id = ${id}`,
+    );
     return this.get(a, id);
   }
 
@@ -259,7 +261,9 @@ export class TemplatesController {
   async remove(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     const t = await this.row(a, id);
     if (!(await this.canManage(a, t))) throw new DomainError('FORBIDDEN');
-    await this.db.execute(sql`DELETE FROM templates WHERE id = ${id}`);
+    await this.db.execute(
+      sql`DELETE FROM templates WHERE workspace_id = ${a.workspaceId} AND id = ${id}`,
+    );
   }
 
   /** 적용: 빈 페이지면 채우고, 아니면 그 아래 새 페이지. 위치를 주면 거기 새 페이지 */

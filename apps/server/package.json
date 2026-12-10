@@ -19,6 +19,8 @@
     "@fastify/helmet": "13.2.1",
     "@hocuspocus/extension-redis": "4.10.0",
     "@hocuspocus/server": "4.10.0",
+    "@kfonts/d2coding": "0.2.0",
+    "@kfonts/maruburi": "0.1.0",
     "@libro/db": "workspace:*",
     "@libro/editor": "workspace:*",
     "@libro/providers": "workspace:*",

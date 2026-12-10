@@ -39,8 +39,32 @@ export const hasAccessToken = () => accessToken !== null;
 export const getAccessToken = () => accessToken;
 
 /** Refresh 쿠키로 새 Access 토큰. 동시에 불러도 요청은 하나 */
+type BootGlobal = {
+  __libroBoot?: {
+    refresh?: Promise<{ ok: boolean; body: unknown }> | null;
+    page?: Promise<{ id: string; body: unknown } | null> | null;
+  };
+};
+/** public/boot-fetch.js가 앱보다 먼저 보낸 요청 결과 (한 번만 쓴다) */
+export function takeBoot<K extends 'refresh' | 'page'>(k: K) {
+  const b = (globalThis as BootGlobal).__libroBoot;
+  const v = b?.[k] ?? null;
+  if (b) b[k] = null;
+  return v as NonNullable<BootGlobal['__libroBoot']>[K] | null;
+}
+
 export function refreshSession(): Promise<SessionResponse | null> {
   refreshing ??= (async () => {
+    // NFR-01 첫 refresh는 boot-fetch.js가 이미 보냈으면 그 결과를 쓴다 (Refresh 토큰은 한 번만 쓸 수 있다)
+    const boot = takeBoot('refresh');
+    if (boot) {
+      try {
+        const r = await boot;
+        return r.ok ? SessionResponse.parse(r.body) : null;
+      } catch {
+        // 아래에서 직접 다시
+      }
+    }
     try {
       const res = await fetch(apiUrl('/auth/refresh'), {
         method: 'POST',

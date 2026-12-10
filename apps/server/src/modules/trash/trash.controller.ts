@@ -24,6 +24,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { CurrentActor, Perm } from '../../common/auth/decorators.js';
+import { audit } from '../../common/audit.js';
 import type { Actor } from '../../common/auth/context.js';
 import { iso } from '../../common/db/time.js';
 import { DomainError } from '../../common/errors/domain-error.js';
@@ -78,8 +79,8 @@ export class TrashController {
         by: string | null;
         batch: string | null;
       }>(sql`
-        SELECT (SELECT count(*)::int FROM pages x WHERE x.trash_batch_id = p.trash_batch_id AND x.id <> p.id) AS n, p.deleted_by AS by, p.trash_batch_id AS batch
-          FROM pages p WHERE p.id = ${r.id}`);
+        SELECT (SELECT count(*)::int FROM pages x WHERE x.workspace_id = p.workspace_id AND x.trash_batch_id = p.trash_batch_id AND x.id <> p.id) AS n, p.deleted_by AS by, p.trash_batch_id AS batch
+          FROM pages p WHERE p.workspace_id = ${ws} AND p.id = ${r.id}`);
       const t = r.teamspace_id ? await getTeamspace(this.db, ws, r.teamspace_id) : null;
       out.push({
         pageId: r.id,
@@ -160,7 +161,7 @@ export class TrashController {
     if (!row) throw new DomainError('NOT_FOUND');
     const [item] = await this.items(a, [row]);
     const { rows } = await this.db.execute<{ content_json: TrashPageDto['contentJson'] }>(
-      sql`SELECT content_json FROM page_documents WHERE page_id = ${id}`,
+      sql`SELECT content_json FROM page_documents WHERE workspace_id = ${a.workspaceId} AND page_id = ${id}`,
     );
     return respond(TrashPageDto, {
       ...item!,
@@ -182,7 +183,9 @@ export class TrashController {
     const { rows: meta } = await this.db.execute<{
       trash_batch_id: string | null;
       trash_origin: { parentId: string | null; teamspaceId: string | null; sortKey: string } | null;
-    }>(sql`SELECT trash_batch_id, trash_origin FROM pages WHERE id = ${id}`);
+    }>(
+      sql`SELECT trash_batch_id, trash_origin FROM pages WHERE workspace_id = ${ws} AND id = ${id}`,
+    );
     const batch = meta[0]?.trash_batch_id;
     const origin = meta[0]?.trash_origin;
     // 묶음의 루트가 아니면(하위만 따로 복원) 그 페이지부터 같은 묶음
@@ -219,7 +222,7 @@ export class TrashController {
          RETURNING id`);
       const sortKey = await sortKeyFor(tx, ws, placement, {}, id);
       await tx.execute(
-        sql`UPDATE pages SET parent_id = ${placement.parentId}::uuid, sort_key = ${sortKey} WHERE id = ${id}`,
+        sql`UPDATE pages SET parent_id = ${placement.parentId}::uuid, sort_key = ${sortKey} WHERE workspace_id = ${ws} AND id = ${id}`,
       );
       await rewriteSubtree(
         tx,
@@ -238,9 +241,18 @@ export class TrashController {
       );
       const ids = restored.map((r) => r.id);
       await tx.execute(
-        sql`UPDATE search_docs SET deleted = false WHERE page_id = ANY(${`{${ids.join(',')}}`}::uuid[])`,
+        sql`UPDATE search_docs SET deleted = false WHERE workspace_id = ${ws} AND page_id = ANY(${`{${ids.join(',')}}`}::uuid[])`,
       );
       const row = (await getPage(tx, ws, id))!;
+      // VRF-01 활동 기록
+      await audit(tx, {
+        workspaceId: ws,
+        actorId: a.userId,
+        action: 'page.restored',
+        targetType: 'page',
+        targetId: id,
+        data: { count: ids.length, restoredToOrigin, to: placement },
+      });
       ev.emit(
         ws,
         'page.restored',

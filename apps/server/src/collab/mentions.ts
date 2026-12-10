@@ -1,4 +1,4 @@
-import { YDOC_FIELDS } from '@libro/shared';
+import { YDOC_FIELDS, PROVISIONAL } from '@libro/shared';
 import * as Y from 'yjs';
 import type { MentionActorOf } from './persistence.js';
 
@@ -80,8 +80,8 @@ export function mentionActors(doc: Y.Doc, owners: Map<number, string | null>): M
 }
 
 /** QA B7: 표 상한 (열 50 × 행 500, D-BLK 잠정) */
-export const TABLE_MAX_ROWS = 500;
-export const TABLE_MAX_COLS = 50;
+export const TABLE_MAX_ROWS = PROVISIONAL.tableMaxRows; // D-BLK01
+export const TABLE_MAX_COLS = PROVISIONAL.tableMaxCols; // D-BLK01
 
 /** Y.Doc 안 표의 넘친 행·셀을 지운다 (모든 클라이언트에 퍼진다). 지운 행·셀 수 */
 export function enforceTableLimits(doc: Y.Doc): { rows: number; cells: number } {

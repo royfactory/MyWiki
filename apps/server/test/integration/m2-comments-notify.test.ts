@@ -11,7 +11,9 @@ import {
   clearRateLimits,
   connectRt,
   login,
+  ORIGIN,
   pageId,
+  PROXIED,
   sleep,
   startHarness,
   type Harness,
@@ -19,6 +21,7 @@ import {
 } from './harness.js';
 
 let h: Harness;
+const PROXIED_URL = `${ORIGIN}${PROXIED}`;
 let ws: string;
 let park: Session; // 생산관리 소유자 (full)
 let choi: Session; // 생산관리 멤버 (edit)
@@ -544,7 +547,8 @@ describe('NOTI-03 이메일 (Mailpit)', () => {
       perms: h.perms,
       mail,
       logger: createLogger('worker', 'silent'),
-      appUrl: 'https://libro.example/',
+      // QA2 N2: worker와 같은 설정값 (LIBRO_PUBLIC_APP_URL → WEB_ORIGIN + PROXIED_BASE_PATH)
+      appUrl: h.config.publicAppUrl,
     };
     const me = seo.userId;
     await h.conn.pool.query('DELETE FROM notifications WHERE user_id = $1', [me]);
@@ -574,7 +578,9 @@ describe('NOTI-03 이메일 (Mailpit)', () => {
     expect(got[0]!.Subject).toContain('2');
     const text = await bodyOf(got[0]!.ID);
     expect(text).toContain('주간 회의록');
-    expect(text).toContain('https://libro.example/p/');
+    // QA2 N2 메일 링크에 base path가 붙는다 (화면이 /code/ports/5280/ 아래)
+    expect(text).toContain(`${PROXIED_URL}p/`);
+    expect(text).not.toMatch(/http:\/\/localhost:5273\/p\//);
     expect(text).not.toContain('http://evil.example');
     expect(text).not.toContain('볼 수 없는 페이지');
     expect(text).not.toContain('보안 정책');

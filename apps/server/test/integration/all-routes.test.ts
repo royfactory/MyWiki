@@ -193,6 +193,7 @@ const ROUTES: Record<string, RouteSpec> = {
     pageCall: (pid) => ({ method: 'POST', url: '/pages', body: { parentId: pid } }),
   },
   'GET /pages/:id': { access: 'page.read', pageCall: P('GET') },
+  'GET /pages/:id/activity': { access: 'page.read', pageCall: P('GET', '/activity') },
   'PATCH /pages/:id': {
     access: 'page.read',
     why: '서비스: 잠금은 page.lock, 나머지는 page.edit',

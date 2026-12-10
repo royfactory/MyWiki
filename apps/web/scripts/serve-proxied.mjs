@@ -10,6 +10,7 @@ import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COMPRESSIBLE, pickEncoding } from './precompress.mjs';
 import { createS3Relay } from './s3-proxy.mjs';
 import { securityHeaders } from './security-headers.mjs';
 
@@ -124,7 +125,16 @@ export function strip(url) {
 const under = (url, mount) =>
   url === mount || url.startsWith(`${mount}/`) || url.startsWith(`${mount}?`);
 
+// B9: 큰 본문(아바타 5MB 초과 등)을 업스트림이 다 받기 전에 413으로 답하고 닫으면, 읽지 않은 본문 때문에 연결이 RST로
+// 끊겨 응답 바이트가 커널에서 버려지고(EPIPE·ECONNRESET) 502가 됐다. 브라우저는 Expect를 보내지 않으므로
+// 큰 본문은 헤더만 먼저 보내고 잠깐(EARLY_REPLY_MS) 이른 응답을 기다린 뒤 본문을 흘린다. 이른 응답이 오면 본문은 보내지 않는다.
+// 응답 헤더를 받은 뒤의 요청 쓰기 오류는 무시하고 그 응답을 그대로 전달한다
+export const LARGE_BODY_BYTES = 256 * 1024;
+export const EARLY_REPLY_MS = 250;
+
 function proxyHttp(req, res, port, url) {
+  let responded = false;
+  let bodyDone = false;
   const up = request(
     {
       host: '127.0.0.1',
@@ -141,6 +151,14 @@ function proxyHttp(req, res, port, url) {
     },
     (r) => {
       responded = true;
+      const early = !bodyDone;
+      if (early) {
+        // 본문을 다 보내기 전에 온 응답(413·401 등): 남은 요청 본문은 읽어서 버리고(브라우저 쪽을 RST로 끊지 않게),
+        // 응답이 끝나면 업스트림 연결을 닫는다
+        req.unpipe(up);
+        req.resume();
+        r.on('end', () => up.destroy());
+      }
       const headers = { ...r.headers };
       const cookies = headers['set-cookie'];
       // Refresh 쿠키 Path 보정: 서버는 base 없이(/api/v1/auth) 내려준다 → 브라우저 주소에 맞게
@@ -150,23 +168,32 @@ function proxyHttp(req, res, port, url) {
       r.pipe(res);
     },
   );
-  // B9: 업스트림이 본문을 다 받기 전에 응답(413 등)하고 연결을 닫으면 쓰기 쪽에서 EPIPE·ECONNRESET이 먼저 난다.
-  // 그 응답을 502로 덮지 않게 잠깐 기다렸다가, 응답이 왔으면 그대로 두고 남은 요청 본문은 버린다
-  let responded = false;
+  req.on('end', () => {
+    bodyDone = true;
+  });
   up.on('error', () => {
     req.unpipe(up);
     req.resume();
+    // 응답 헤더를 이미 받았으면 이후 요청 쓰기 오류(EPIPE·ECONNRESET)는 무시한다
+    if (responded) return;
+    // 쓰기 오류가 응답보다 먼저 올 수 있다 → 잠깐 기다렸다가 그래도 응답이 없으면 502
     setTimeout(() => {
       if (responded) return;
       if (res.headersSent) return res.destroy();
-      res
-        .writeHead(502, { 'content-type': 'application/json' })
-        .end(
-          JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'upstream unreachable' } }),
-        );
+      res.writeHead(502, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          error: { code: 'SERVICE_UNAVAILABLE', message: 'upstream unreachable' },
+        }),
+      );
     }, 200);
   });
-  req.pipe(up);
+  const len = Number(req.headers['content-length'] ?? 0);
+  const large = len > LARGE_BODY_BYTES || (!len && req.headers['transfer-encoding'] !== undefined);
+  if (!large) return void req.pipe(up);
+  up.flushHeaders();
+  setTimeout(() => {
+    if (!responded && !up.destroyed) req.pipe(up);
+  }, EARLY_REPLY_MS);
 }
 
 function serveStatic(req, res, url) {
@@ -190,14 +217,19 @@ function serveStatic(req, res, url) {
     file = join(DIST, 'index.html');
   }
   const html = file.endsWith('index.html');
+  // NFR-01·05 빌드 때 만든 .br·.gz가 있으면 Accept-Encoding에 맞춰 보낸다 (precompress.mjs)
+  const enc = pickEncoding(req.headers['accept-encoding'], file);
   res.writeHead(200, {
     ...headersFor(req),
     'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
     // index.html·theme-init.js는 늘 새로 확인. 해시가 붙은 assets만 오래 둔다
     'cache-control': isAsset && !html ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...(COMPRESSIBLE.has(extname(file)) ? { vary: 'Accept-Encoding' } : {}),
+    ...(enc ? { 'content-encoding': enc.name } : {}),
+    'content-length': statSync(enc ? enc.path : file).size,
   });
   if (req.method === 'HEAD') return res.end();
-  createReadStream(file).pipe(res);
+  createReadStream(enc ? enc.path : file).pipe(res);
 }
 
 const server = createServer((req, res) => {

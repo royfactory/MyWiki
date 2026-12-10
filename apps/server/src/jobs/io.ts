@@ -190,7 +190,7 @@ export function importHandler(d: IoJobDeps): JobHandler {
           await tx.execute(sql`
           UPDATE import_jobs SET status = 'done', progress = 100, finished_at = now(), report = ${JSON.stringify(s.report())}::jsonb,
                  created_page_ids = ${`{${s.createdPageIds.join(',')}}`}::uuid[], error = NULL, error_code = NULL
-           WHERE id = ${id}`);
+           WHERE workspace_id = ${ws} AND id = ${id}`);
         },
       );
     } catch (err) {
@@ -202,7 +202,7 @@ export function importHandler(d: IoJobDeps): JobHandler {
           UPDATE import_jobs SET status = 'failed', finished_at = now(), error = ${f.message}, error_code = ${f.code},
                  report = ${session ? JSON.stringify(session.report()) : null}::jsonb,
                  created_page_ids = ${`{${created.join(',')}}`}::uuid[]
-           WHERE id = ${id}`);
+           WHERE workspace_id = ${ws} AND id = ${id}`);
       });
     }
   };
@@ -269,7 +269,7 @@ export function exportHandler(d: IoJobDeps): JobHandler {
           UPDATE export_jobs SET status = 'done', progress = 100, finished_at = now(), result_key = ${key},
                  result_name = ${r.fileName}, result_size = ${r.data.byteLength}, page_count = ${r.pageCount},
                  expires_at = now() + make_interval(hours => ${IO_LIMITS.resultTtlHours}), error = NULL, error_code = NULL
-           WHERE id = ${id}`);
+           WHERE workspace_id = ${ws} AND id = ${id}`);
       });
     } catch (err) {
       const f = failureOf(err);
@@ -277,7 +277,7 @@ export function exportHandler(d: IoJobDeps): JobHandler {
       await finish(d, ws, row.user_id, 'export', id, row.page_id, 'failed', async (tx) => {
         await tx.execute(sql`
           UPDATE export_jobs SET status = 'failed', finished_at = now(), error = ${f.message}, error_code = ${f.code}
-           WHERE id = ${id}`);
+           WHERE workspace_id = ${ws} AND id = ${id}`);
       });
     }
   };
@@ -297,19 +297,23 @@ export async function cleanupIoResults(d: {
   storage: StorageProvider;
   redis: Redis;
 }) {
+  // tenant-scope: 운영 정리 cron — 모든 워크스페이스의 만료된 내보내기 결과를 지운다
   const { rows: ex } = await d.db.execute<{ id: string; result_key: string }>(sql`
     SELECT id, result_key FROM export_jobs WHERE result_key IS NOT NULL AND expires_at < now() LIMIT 500`);
   if (ex.length) {
     await d.storage.delete(ex.map((r) => r.result_key));
+    // tenant-scope: 위에서 고른 만료 행 ID만 (운영 정리)
     await d.db.execute(
       sql`UPDATE export_jobs SET result_key = NULL WHERE id = ANY(${`{${ex.map((r) => r.id).join(',')}}`}::uuid[])`,
     );
   }
+  // tenant-scope: 운영 정리 cron (가져오기 원본 만료)
   const { rows: im } = await d.db.execute<{ id: string; source_key: string }>(sql`
     SELECT id, source_key FROM import_jobs
      WHERE source_key IS NOT NULL AND source_expires_at < now() AND status NOT IN ('queued', 'running') LIMIT 500`);
   if (im.length) {
     await d.storage.delete(im.map((r) => r.source_key));
+    // tenant-scope: 위에서 고른 만료 행 ID만 (운영 정리)
     await d.db.execute(
       sql`UPDATE import_jobs SET source_key = NULL WHERE id = ANY(${`{${im.map((r) => r.id).join(',')}}`}::uuid[])`,
     );
@@ -320,6 +324,7 @@ export async function cleanupIoResults(d: {
     await d.redis.zrem(IO_UPLOADS_ZSET, ...stale);
   }
   for (const t of ['import_jobs', 'export_jobs'])
+    // tenant-scope: 운영 감시 cron — 모든 워크스페이스에서 1시간 넘게 멈춘 작업을 실패로
     await d.db.execute(sql`
       UPDATE ${sql.raw(t)} SET status = 'failed', finished_at = now(), error = '시간 초과로 중단되었습니다', error_code = 'IO_TIMEOUT'
        WHERE status = 'running' AND created_at < now() - interval '1 hour'

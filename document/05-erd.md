@@ -1,7 +1,8 @@
 # ERD · 테이블 설계 (MVP) · 세아리브로
 
 > 기준 문서: [03-requirements.md](./03-requirements.md), [04-architecture.md](./04-architecture.md)
-> 작성일: 2026-12-10 · 상태: **초안 (v0.1)**
+> 작성일: 2026-12-10 · 상태: **구현 반영 (v1.0)**
+> 이 장에서 알 수 있는 것: 테이블 43개의 컬럼·인덱스(§3), 트리·권한·검색·DB 보기 쿼리(§4), Redis 키(§5), 마이그레이션 0001~0010과 시드(§6). `packages/db/migrations`·`src/schema`와 대조를 마쳤다(2026-12-10 점검).
 > DB: PostgreSQL 17 + `pg_bigm`, `citext`. ORM: Drizzle. 마이그레이션은 `packages/db/migrations`(07).
 
 > 📝 **보정**(2026-12-10, M1 구현): `sessions` 다중 탭 유예 컬럼·`revoked_reason`, `jobs.dead_at`·`workspace_id`, `search_docs.block_ids`, `email_digests` 컬럼, 개인·파생 테이블의 `workspace_id`(테넌트 규칙), `pages.font`·`files.detected_mime`(0002), `text_content` 형식을 `@libro/editor` 추출 형식(`<글자>\u001F<blockId>\n`)으로 맞춤. 이유: 구현하며 정한 세부를 문서에 반영
@@ -72,7 +73,7 @@ erDiagram
 |---|---|---|
 | 계정 | `users`, `auth_identities`, `sessions` | 수천~수만 |
 | 조직 | `workspaces`, `workspace_members`, `teamspaces`, `teamspace_members`, `groups`, `group_members` | 수백~수만 |
-| 페이지 | `pages`, `page_documents`, `page_versions` | 페이지 **30만**, 버전 약 300만 |
+| 페이지 | `pages`, `page_documents`, `page_versions`, `version_attachments`(버전이 참조하는 파일, §3.12) | 페이지 **30만**, 버전 약 300만 |
 | 파생 | `page_links`, `page_mentions`, `page_attachments`, `page_headings`, `search_docs` | 수백만 |
 | 권한 | `page_grants`, `access_requests` | 수만~수십만 |
 | 협업 | `comment_threads`, `comments`, `page_followers` | 수백만 |
@@ -80,7 +81,7 @@ erDiagram
 | 개인 | `favorites`, `page_visits`, `user_tree_state` | 수십만 |
 | 알림 | `notifications`, `email_digests` | 수백만(90일 보관) |
 | 기타 | `templates`, `page_verifications`, `files`, `import_jobs`, `export_jobs` | 수천~수십만 |
-| 운영 | `workspace_event_counters`, `events`(48시간), `jobs`, `audit_logs` | 이벤트 수십만 상시 |
+| 운영 | `workspace_event_counters`, `events`(48시간), `jobs`, `audit_logs`, `page_tombstones`(영구 삭제된 페이지 ID) | 이벤트 수십만 상시 |
 
 ---
 
@@ -440,7 +441,7 @@ erDiagram
 | `events` | `workspace_id, seq` PK, `type`, `page_ids uuid[]`, `user_ids uuid[]`(본인 전용 이벤트), `data jsonb`, `created_at` | 48시간 보관. GIN `(page_ids)` 불필요(재전송은 seq 범위 조회 후 필터) |
 | `jobs` | `id`, `workspace_id` NULL, `type`, `payload jsonb`, `run_at`, `attempts`, `locked_at`, `locked_by`, `last_error`, `dedupe_key` UNIQUE NULL, `dead_at` NULL(5회 실패해 포기), `created_at` | `SELECT … FOR UPDATE SKIP LOCKED`(잠근 지 5분 지나면 다시 가져간다), INDEX `(run_at) WHERE locked_at IS NULL AND dead_at IS NULL`. 성공하면 행을 지운다 |
 | `page_tombstones` | `id` PK, `workspace_id`, `purged_at` | 영구 삭제된 페이지 ID(0003, 트리거). FK 없음 — 워크스페이스 삭제에도 남는다 |
-| `audit_logs` | `id`, `workspace_id`, `actor_id`, `action`, `target_type`, `target_id`, `data jsonb`, `ip`, `created_at` | ADM-04. 수정·삭제 경로 없음. INDEX `(workspace_id, created_at DESC)`, `(workspace_id, actor_id, created_at DESC)`, `(workspace_id, action, created_at DESC)`(0007). `action` 값 목록은 `@libro/shared` `AUDIT_ACTIONS` |
+| `audit_logs` | `id`, `workspace_id`, `actor_id`, `action`, `target_type`, `target_id`, `data jsonb`, `ip`, `created_at` | ADM-04. 수정·삭제 경로 없음. INDEX `(workspace_id, created_at DESC)`, `(workspace_id, actor_id, created_at DESC)`, `(workspace_id, action, created_at DESC)`(0007), `(workspace_id, target_id, created_at DESC, id DESC) WHERE target_type = 'page'`(0010, VRF-01 페이지 활동 기록). `action` 값 목록은 `@libro/shared` `AUDIT_ACTIONS` |
 
 ---
 
@@ -606,11 +607,15 @@ SELECT seq, type, page_ids, user_ids, data FROM events
 ## 6. 마이그레이션 / 시드
 
 - `0001_init`: 확장(`pg_bigm`, `citext`), 함수 `role_rank`, 전체 테이블, 인덱스, 감사 로그 UPDATE 금지 트리거
-- `0003_page_tombstones`: `page_tombstones(id PK, workspace_id, purged_at)` + `pages` AFTER DELETE 트리거(영구 삭제·CASCADE 모두 기록). 클라이언트가 정한 페이지 ID는 `pages`(휴지통 포함)·`page_tombstones`에 있으면 409
 - `0002_m1_pages_font`: `pages.font`, `files.detected_mime`, 인덱스 `pages (workspace_id, updated_by, updated_at DESC)`(홈 "내가 최근 편집")
+- `0003_page_tombstones`: `page_tombstones(id PK, workspace_id, purged_at)` + `pages` AFTER DELETE 트리거(영구 삭제·CASCADE 모두 기록). 클라이언트가 정한 페이지 ID는 `pages`(휴지통 포함)·`page_tombstones`에 있으면 409
+- `0004_m3_wiki`: `page_verifications.verified_blocks`(VRF-01 검증 후 수정 판단), `templates.builtin_key` + UNIQUE `(workspace_id, builtin_key, locale) WHERE scope='builtin'`(기본 템플릿), 인덱스 `notifications (read_at) WHERE read_at IS NOT NULL`(90일 정리)·`pages (trash_batch_id)`(휴지통 정리)
+- `0005_m4_database`: `db_properties.converting`(타입 변환 중 읽기 전용), 선택·상태 값의 옵션 ID를 `v_ids`에도 채움, 인덱스 `pages (database_id, sort_key, id) WHERE kind='row' AND deleted_at IS NULL`(기본 행 순서)·`db_values (property_id, v_bool)`
+- `0006_m5_io`: `import_jobs`·`export_jobs` 컬럼과 인덱스(§3.13)
 - `0007_admin`: 인덱스 `audit_logs (workspace_id, action, created_at DESC)`(감사 로그 종류 필터), `sessions (user_id, last_seen_at DESC)`(멤버 목록 마지막 접속). 비활성화는 `workspace_members.deactivated_at`(워크스페이스 단위)을 쓴다
 - `0008_security`: `pages` BEFORE INSERT 트리거 `pages_no_tombstone_reuse` — `page_tombstones`에 있는 ID(영구 삭제된 페이지·행)는 다시 쓸 수 없다(23505). API(`insertPage`)도 pages∪page_tombstones를 먼저 확인해 409
 - `0009_search_lower_bigm`: 검색 색인을 `lower(col) gin_bigm_ops`로(제목·본문·댓글·DB 텍스트) + `pages (lower(title)) WHERE deleted_at IS NULL`. 30만 페이지에서 14분, 그동안 쓰기 대기 → 운영은 점검 시간(08 T16, 09 §5.4)
+- `0010_page_activity`: 인덱스 `audit_logs (workspace_id, target_id, created_at DESC, id DESC) WHERE target_type = 'page'`(페이지 활동 기록 `GET /pages/:id/activity`)
 - 마이그레이션 러너: `libro_migrations` 표(이름·checksum), advisory lock, 이미 적용한 파일이 바뀌면 거부
 - `packages/editor` 스키마 버전(`schema_version`)이 올라가면 문서 마이그레이션 스크립트(worker 작업)로 `ydoc_state`를 변환한다. 변환 전 버전 스냅샷을 남긴다.
 - **시드(개발 전용)**

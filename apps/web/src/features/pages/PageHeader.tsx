@@ -1,5 +1,5 @@
 import type { PageCover as Cover, PageDto, PageIcon } from '@libro/shared';
-import { Button, Popover, useToast } from '@libro/ui';
+import { Button, cn, Popover, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImageIcon, Lock, MessageSquare, Smile } from 'lucide-react';
 import { VerificationBadge } from '../verification/Verification';
@@ -11,6 +11,8 @@ import { patchPageEverywhere } from '../../api/tree-cache';
 import { errorText, t } from '../../i18n';
 import { useCommentsUi } from '../comments/store';
 import { fmtDate } from '../../lib/format';
+import { PageIconGlyph } from './PageIconGlyph';
+import { shortcutLabel } from '../../lib/keys';
 
 // PAGE-02 페이지 머리 (06 §5.4): 커버 220px(위치 조정), 아이콘 72px(커버에 -36px 겹침), 제목 위 호버 버튼 줄, 메타 줄
 
@@ -71,22 +73,121 @@ export function usePatchPage(page: PageDto) {
   };
 }
 
-function EmojiGrid({ onPick, onRemove }: { onPick: (e: string) => void; onRemove?: () => void }) {
+const ICON_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+/**
+ * PAGE-02 아이콘 고르기: 탭 "이모지" · "이미지 올리기"(파일 선택·붙여넣기·끌어 놓기 → FILE-01 업로드 → `{type:'file'}`),
+ * 바닥 "아이콘 없애기"(아이콘이 있을 때)
+ */
+export function IconPicker({
+  pageId,
+  onPick,
+  onRemove,
+}: {
+  pageId: string;
+  onPick: (icon: PageIcon) => void;
+  onRemove?: () => void;
+}) {
+  const [tab, setTab] = useState('emoji');
+  const [state, setState] = useState<{ kind: 'idle' | 'uploading' | 'error'; text?: string }>({
+    kind: 'idle',
+  });
+  const input = useRef<HTMLInputElement>(null);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const upload = (f: File | null | undefined) => {
+    if (!f) return;
+    if (!ICON_MIME.includes(f.type)) {
+      setState({ kind: 'error', text: t('page.iconImageOnly') });
+      return;
+    }
+    const ac = new AbortController();
+    abort.current = ac;
+    setState({ kind: 'uploading' });
+    uploadFile(pageId, f, () => {}, ac.signal)
+      .then((dto) => {
+        setState({ kind: 'idle' });
+        onPick({ type: 'file', fileId: dto.id });
+      })
+      .catch((e: unknown) => {
+        if ((e as { name?: string })?.name === 'AbortError') return;
+        setState({ kind: 'error', text: errorText(e) });
+      });
+  };
+  const busy = state.kind === 'uploading';
   return (
-    <div className="w-[256px] p-2">
-      <div role="group" aria-label={t('page.iconPicker')} className="grid grid-cols-8 gap-1">
-        {PAGE_EMOJI.map((e) => (
-          <button
-            key={e}
-            type="button"
-            aria-label={e}
-            onClick={() => onPick(e)}
-            className="inline-flex size-7 items-center justify-center rounded-sm text-ui-icon hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+    <div className="w-[272px] p-2">
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList label={t('page.iconPicker')} className="-mx-1 px-0">
+          <TabsTrigger value="emoji">{t('page.iconTabEmoji')}</TabsTrigger>
+          <TabsTrigger value="upload">{t('page.iconTabUpload')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="emoji" className="pt-2">
+          <div role="group" aria-label={t('page.iconTabEmoji')} className="grid grid-cols-8 gap-1">
+            {PAGE_EMOJI.map((e) => (
+              <button
+                key={e}
+                type="button"
+                aria-label={e}
+                onClick={() => onPick({ type: 'emoji', value: e })}
+                className="inline-flex size-7 items-center justify-center rounded-sm text-ui-icon hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+        </TabsContent>
+        <TabsContent value="upload" className="flex flex-col gap-2 pt-2">
+          <input
+            ref={input}
+            type="file"
+            accept={ICON_MIME.join(',')}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => {
+              upload(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <Button size="sm" disabled={busy} onClick={() => input.current?.click()}>
+            {t('page.iconChooseFile')}
+          </Button>
+          {/* 붙여넣기·끌어 놓기 자리: 포커스를 두고 Ctrl+V */}
+          <div
+            tabIndex={0}
+            role="button"
+            aria-label={t('page.iconPasteArea')}
+            aria-disabled={busy || undefined}
+            onPaste={(e) => {
+              const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'));
+              if (f) {
+                e.preventDefault();
+                if (!busy) upload(f);
+              }
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (!busy) upload(e.dataTransfer.files?.[0]);
+            }}
+            className="flex h-16 items-center justify-center rounded-md border border-dashed border-line-strong px-3 text-center text-ui-caption text-secondary focus-visible:outline-2 focus-visible:outline-focus"
           >
-            {e}
-          </button>
-        ))}
-      </div>
+            {t('page.iconPasteHint', { key: shortcutLabel('Ctrl+V') })}
+          </div>
+          <p className="m-0 text-ui-caption text-tertiary">{t('page.iconUploadHint')}</p>
+          <p
+            role="status"
+            tabIndex={-1}
+            className={cn(
+              'm-0 text-ui-caption',
+              state.kind === 'error' ? 'text-danger' : 'text-secondary',
+            )}
+          >
+            {busy ? t('page.iconUploading') : (state.text ?? '')}
+          </p>
+        </TabsContent>
+      </Tabs>
       {onRemove && (
         <Button size="sm" variant="ghost" className="mt-2" onClick={onRemove}>
           {t('page.removeIcon')}
@@ -99,10 +200,11 @@ function EmojiGrid({ onPick, onRemove }: { onPick: (e: string) => void; onRemove
 export function PageIconView({ page, editable }: { page: PageDto; editable: boolean }) {
   const patch = usePatchPage(page);
   const [open, setOpen] = useState(false);
-  if (page.icon?.type !== 'emoji') return null;
-  const glyph = <span className="text-[72px] leading-none">{page.icon.value}</span>;
+  if (!page.icon) return null;
+  // 06 §5.4 아이콘 72px (업로드 이미지는 72px 정사각)
+  const glyph = <PageIconGlyph icon={page.icon} size={72} emojiClass="text-[72px]" />;
   return (
-    <div className={page.cover ? '-mt-9 mb-2' : 'mb-2'}>
+    <div className={page.cover ? 'relative -mt-9 mb-2' : 'mb-2'}>
       {editable ? (
         <Popover
           label={t('page.iconPicker')}
@@ -112,16 +214,17 @@ export function PageIconView({ page, editable }: { page: PageDto; editable: bool
             <button
               type="button"
               aria-label={t('page.changeIcon')}
-              className="rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
+              className="inline-flex rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus"
             >
               {glyph}
             </button>
           }
         >
-          <EmojiGrid
-            onPick={(e) => {
+          <IconPicker
+            pageId={page.id}
+            onPick={(icon) => {
               setOpen(false);
-              void patch({ icon: { type: 'emoji', value: e } });
+              void patch({ icon });
             }}
             onRemove={() => {
               setOpen(false);
@@ -130,7 +233,9 @@ export function PageIconView({ page, editable }: { page: PageDto; editable: bool
           />
         </Popover>
       ) : (
-        <span aria-hidden>{glyph}</span>
+        <span aria-hidden className="inline-flex">
+          {glyph}
+        </span>
       )}
     </div>
   );
@@ -155,10 +260,11 @@ export function PageHeaderButtons({ page, editable }: { page: PageDto; editable:
             </Button>
           }
         >
-          <EmojiGrid
-            onPick={(e) => {
+          <IconPicker
+            pageId={page.id}
+            onPick={(icon) => {
               setOpen(false);
-              void patch({ icon: { type: 'emoji', value: e } });
+              void patch({ icon });
             }}
           />
         </Popover>

@@ -186,11 +186,16 @@ export class PermissionService {
         ? await this.loadPageBase(s.workspaceId, pageId)
         : await this.cachedPageBase(s.workspaceId, opts.epoch, pageId);
     if (!base) return null;
-    const { page, basis, teamspace } = base;
     const [active, subj] = await Promise.all([
       opts.epoch === undefined ? this.userActive(s) : this.cachedUserActive(s, opts.epoch),
       this.subjects(s, opts.epoch),
     ]);
+    return this.factsFrom(s, base, active, subj);
+  }
+
+  /** 페이지 사실 + 사용자 사실 → PermFacts (facts·pageRoles 공통) */
+  private factsFrom(s: PermSubject, base: PageBase, active: boolean, subj: Subjects): PermFacts {
+    const { page, basis, teamspace } = base;
     // 부여: 경로의 부여 중 이 사용자 subjects에 맞는 것의 최고 역할 (05 §4.3·§4.4, subjectMatch와 같은 규칙)
     const ts = new Set(Object.keys(subj.teamspaces));
     const groups = new Set(subj.groups);
@@ -314,6 +319,152 @@ export class PermissionService {
     }
     memo?.set(pageId, role);
     return role;
+  }
+
+  /**
+   * QA2 B12 pageRole을 페이지 묶음으로 (재전송 1,000건이 모두 다른 페이지여도 쿼리 몇 번으로).
+   * 결과·캐시 키는 pageRole과 같다 (perm:role 에포크 캐시 → 없으면 페이지·팀스페이스·부여를 한 번에 읽어 판정)
+   */
+  async pageRoles(
+    s: PermSubject,
+    pageIds: readonly string[],
+    memo?: Map<string, PageRole | null>,
+  ): Promise<Map<string, PageRole | null>> {
+    const out = new Map<string, PageRole | null>();
+    const todo: string[] = [];
+    for (const id of new Set(pageIds)) {
+      if (memo?.has(id)) out.set(id, memo.get(id)!);
+      else if (!isUuid(id)) out.set(id, null);
+      else todo.push(id);
+    }
+    if (todo.length) {
+      const e = await this.epoch(s.workspaceId);
+      const key = (id: string) => `perm:role:${s.workspaceId}:${e}:${s.userId}:${id}`;
+      const cached = await this.redis.mget(...todo.map(key));
+      const miss: string[] = [];
+      todo.forEach((id, i) => {
+        const v = cached[i];
+        if (v === null || v === undefined) miss.push(id);
+        else out.set(id, v === '-' ? null : (v as PageRole));
+      });
+      if (miss.length) {
+        const [bases, active, subj] = await Promise.all([
+          this.loadPageBases(s.workspaceId, e, miss),
+          this.cachedUserActive(s, e),
+          this.subjects(s, e),
+        ]);
+        const pipe = this.redis.pipeline();
+        for (const id of miss) {
+          const base = bases.get(id);
+          const d: Decision = base
+            ? decide('page.read', this.factsFrom(s, base, active, subj), this.options)
+            : { allowed: false, reason: 'not_found', role: null };
+          const role = d.allowed ? d.role : null;
+          out.set(id, role);
+          pipe.set(key(id), role ?? '-', 'EX', TIMINGS.permRoleTtlSec);
+        }
+        await pipe.exec();
+      }
+    }
+    if (memo) for (const [id, r] of out) memo.set(id, r);
+    return out;
+  }
+
+  /** loadPageBase를 묶음으로 (쿼리 4번). 결과는 pageRole 경로와 같은 2초 공유 캐시에도 넣는다 */
+  private async loadPageBases(
+    ws: string,
+    epoch: number,
+    ids: string[],
+  ): Promise<Map<string, PageBase>> {
+    const out = new Map<string, PageBase>();
+    const loadRows = async (list: string[]) =>
+      list.length
+        ? (
+            await this.db.execute<PageRow>(sql`
+              SELECT id, workspace_id, teamspace_id, owner_user_id, kind, database_id, inherit_path, boundary_page_id, deleted_at, locked_at
+                FROM pages WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(list)})`)
+          ).rows
+        : [];
+    const rows = new Map((await loadRows(ids)).map((r) => [r.id, r]));
+    const dbIds = [
+      ...new Set(
+        [...rows.values()]
+          .filter((r) => r.kind === 'row' && r.database_id && !rows.has(r.database_id))
+          .map((r) => r.database_id!),
+      ),
+    ];
+    for (const r of await loadRows(dbIds)) rows.set(r.id, r);
+    const basisOf = (r: PageRow) =>
+      r.kind === 'row' && r.database_id ? rows.get(r.database_id) : r;
+    const bases = ids.flatMap((id) => {
+      const page = rows.get(id);
+      const basis = page && basisOf(page);
+      return page && basis ? [{ id, page, basis }] : [];
+    });
+    const tsIds = [
+      ...new Set(bases.map((b) => b.basis.teamspace_id).filter((v): v is string => !!v)),
+    ];
+    const teamspaces = new Map<string, PermFacts['teamspace'] | 'deleted'>();
+    if (tsIds.length) {
+      const { rows: ts } = await this.db.execute<{
+        id: string;
+        visibility: 'open' | 'closed';
+        member_role: PageRole;
+        nonmember_role: 'none' | 'view' | 'comment';
+        archived_at: Date | null;
+        deleted_at: Date | null;
+      }>(sql`SELECT id, visibility, member_role, nonmember_role, archived_at, deleted_at FROM teamspaces
+              WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(tsIds)})`);
+      for (const t of ts)
+        teamspaces.set(
+          t.id,
+          t.deleted_at
+            ? 'deleted'
+            : {
+                visibility: t.visibility,
+                memberRole: t.member_role,
+                nonmemberRole: t.nonmember_role,
+                archived: !!t.archived_at,
+              },
+        );
+    }
+    const pathIds = [...new Set(bases.flatMap((b) => b.basis.inherit_path))];
+    const grantsByPage = new Map<string, PageBase['grants']>();
+    if (pathIds.length) {
+      const { rows: grants } = await this.db.execute<{
+        page_id: string;
+        type: string;
+        id: string;
+        rank: number;
+      }>(sql`
+        SELECT g.page_id, g.subject_type AS type, g.subject_id AS id, role_rank(g.role)::int AS rank FROM page_grants g
+         WHERE g.workspace_id = ${ws} AND g.page_id = ANY(${uuidArray(pathIds)})`);
+      for (const g of grants) {
+        const list = grantsByPage.get(g.page_id) ?? [];
+        list.push({ type: g.type, id: g.id, rank: g.rank });
+        grantsByPage.set(g.page_id, list);
+      }
+    }
+    const now = Date.now();
+    for (const { id, page, basis } of bases) {
+      let teamspace: PermFacts['teamspace'] = null;
+      if (basis.teamspace_id) {
+        const t = teamspaces.get(basis.teamspace_id);
+        if (!t || t === 'deleted') continue; // loadPageBase와 같이 없음
+        teamspace = t;
+      }
+      const base: PageBase = {
+        page,
+        basis,
+        teamspace,
+        grants: basis.inherit_path.flatMap((pid) => grantsByPage.get(pid) ?? []),
+      };
+      out.set(id, base);
+      const k = `${ws}:${epoch}:${id}`;
+      if (!this.baseCache.has(k) && this.baseCache.size < PAGE_BASE_MAX)
+        this.baseCache.set(k, { at: now, v: Promise.resolve(base) });
+    }
+    return out;
   }
 
   /**

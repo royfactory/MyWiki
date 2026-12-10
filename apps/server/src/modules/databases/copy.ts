@@ -52,7 +52,8 @@ export async function copyDatabaseStructure(
         SELECT m.dst_row, pm.dst_prop, ${dst}::uuid, v.workspace_id, v.value, v.v_text, v.v_num, v.v_date, v.v_date_end, v.v_bool, v.v_ids, v.updated_by
           FROM db_values v
           JOIN unnest(${uuidArray(rowPairs.map((r) => r[0]))}, ${uuidArray(rowPairs.map((r) => r[1]))}) AS m(src_row, dst_row) ON m.src_row = v.row_id
-          JOIN unnest(${uuidArray([...propMap.keys()])}, ${uuidArray([...propMap.values()])}) AS pm(src_prop, dst_prop) ON pm.src_prop = v.property_id`);
+          JOIN unnest(${uuidArray([...propMap.keys()])}, ${uuidArray([...propMap.values()])}) AS pm(src_prop, dst_prop) ON pm.src_prop = v.property_id
+         WHERE v.workspace_id = ${ws}`);
     const allMap = new Map([...propMap, ...rowPairs]);
     const { rows: views } = await tx.execute<{
       id: string;
@@ -80,11 +81,11 @@ export async function copyDatabaseStructure(
         FROM db_row_templates WHERE workspace_id = ${ws} AND database_id = ${src.id}`);
     // 행 템플릿 기본값의 속성 ID
     const { rows: tpls } = await tx.execute<{ id: string; default_values: unknown }>(
-      sql`SELECT id, default_values FROM db_row_templates WHERE database_id = ${dst}`,
+      sql`SELECT id, default_values FROM db_row_templates WHERE workspace_id = ${ws} AND database_id = ${dst}`,
     );
     for (const t of tpls)
       await tx.execute(
-        sql`UPDATE db_row_templates SET default_values = ${remap(t.default_values, propMap)}::jsonb WHERE id = ${t.id}`,
+        sql`UPDATE db_row_templates SET default_values = ${remap(t.default_values, propMap)}::jsonb WHERE workspace_id = ${ws} AND id = ${t.id}`,
       );
     await refreshDbText(
       tx,

@@ -25,7 +25,7 @@ import {
   uploadAvatar,
   useSessions,
 } from '../../api/me';
-import { errorText, LANGUAGE, setLanguage, t } from '../../i18n';
+import { errorText, LANGUAGE, resolveLanguage, setLanguage, t } from '../../i18n';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSession } from '../../stores/session';
 import { fmtDateTime } from '../../lib/format';
@@ -159,11 +159,10 @@ function Profile() {
           updateMe({ locale: v === 'auto' ? null : v })
             .then((m) => {
               apply(m);
-              const lang = v === 'auto' ? (navigator.language.startsWith('en') ? 'en' : 'ko') : v;
-              if (lang !== LANGUAGE) {
-                setLanguage(lang);
-                location.reload();
-              }
+              // PATCH /me로 저장(다른 기기도 따라옴) + 로컬 캐시(로그인 화면용)
+              const lang = resolveLanguage(m.locale);
+              setLanguage(lang);
+              if (lang !== LANGUAGE) location.reload();
             })
             .catch(fail);
         }}

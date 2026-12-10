@@ -88,7 +88,10 @@ export function NotificationRow({
       );
     // IO-06 작업 알림: 가져오기 성공은 가져온 페이지로, 나머지(내보내기 다운로드·실패)는 내 작업의 그 행으로
     if (n.type === 'job_done') {
-      if (n.data.jobKind === 'import' && n.data.jobStatus === 'done' && n.pageId && !blocked)
+      // DB-08 큰 CSV 가져오기(csv_import)는 내 작업 목록에 없다 → 성공·실패 모두 그 DB로 (DB가 없으면 이동하지 않음)
+      if (n.data.jobKind === 'csv_import') {
+        if (n.pageId && !blocked) nav(`/p/${n.pageId}`);
+      } else if (n.data.jobKind === 'import' && n.data.jobStatus === 'done' && n.pageId && !blocked)
         nav(`/p/${n.pageId}`);
       else nav(`/jobs${n.data.jobId ? `?job=${n.data.jobId}` : ''}`);
       onNavigate?.();

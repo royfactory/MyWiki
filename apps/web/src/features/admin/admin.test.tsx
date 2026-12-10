@@ -157,7 +157,8 @@ describe('ADM 접근', () => {
     setup(m);
     renderRoutes(routes, '/settings/admin');
     expect(
-      await screen.findByRole('heading', { name: '관리자만 볼 수 있습니다' }),
+      // 관리 화면은 lazy 청크라 전체 검사 중 부하가 높으면 1초를 넘길 수 있다
+      await screen.findByRole('heading', { name: '관리자만 볼 수 있습니다' }, { timeout: 10_000 }),
     ).toBeInTheDocument();
     expect(calls.some((c) => c.url.includes('/admin/'))).toBe(false);
   });

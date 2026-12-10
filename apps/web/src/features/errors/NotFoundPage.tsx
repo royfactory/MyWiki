@@ -32,12 +32,15 @@ export function NotFoundPage({
       <FileQuestion aria-hidden size={40} strokeWidth={1.5} className="text-tertiary" />
       <h1 className="mt-4 text-ui-title-lg font-semibold text-primary">{t('notFound.title')}</h1>
       <p className="mt-2 text-ui-body text-secondary">{t('notFound.body')}</p>
-      {localCopy && (
+      {/* COL-03 볼 권한까지 잃었는데 이 기기에 저장 못 한 변경이 있으면: 병합하지 않았다고 알리고 복사 */}
+      {localCopy != null && (
         <div role="status" className="mt-4 rounded-lg bg-subtle p-3 text-ui-body-sm text-secondary">
-          <p className="m-0">{t('collab.forbiddenLocal')}</p>
-          <div className="mt-2">
-            <CopyButton text={localCopy} />
-          </div>
+          <p className="m-0">{t('collab.unmerged')}</p>
+          {localCopy && (
+            <div className="mt-2">
+              <CopyButton text={localCopy} />
+            </div>
+          )}
         </div>
       )}
       {/* M3 검토 M6·H5: 상태 영역은 미리 두고(읽히게), 요청을 보내면 버튼이 사라지므로 이 문장으로 포커스 */}

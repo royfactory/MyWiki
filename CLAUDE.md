@@ -50,7 +50,7 @@ pnpm docs:pdf                    # document/pdf/세아리브로-설계서.pdf
 
 ## 반드시 지킬 규칙
 1. **권한은 서버 `can()` 한 곳에서, 모든 경로에서.** REST, 이벤트 WS, 공동 편집 연결, 검색, 백링크, 알림, 파일 URL, 내보내기. 권한이 없으면 **404**(03 PERM-06).
-2. **모든 테넌트 쿼리에 `workspaceId`.** 리포지토리 함수의 필수 인자다.
+2. **모든 테넌트 쿼리에 `workspaceId`.** 리포지토리 함수의 필수 인자다. 정적 검사 `apps/server/test/static/tenant-scope.test.ts`가 `apps/server/src`의 SQL에서 조건이 빠진 테넌트 쿼리를 잡는다. 예외는 바로 위 `// tenant-scope: <사유>` 주석으로만.
 3. **본문은 Yjs, 나머지는 REST.** 본문을 DB에 쓰는 곳은 collab 하나다. API가 본문을 바꿀 때는 collab 내부 명령을 쓴다(04 ADR-10).
 4. **이벤트는 DB 커밋 후에 발행**하고 `events`에 기록한다.
 5. **계약은 `packages/shared`에 먼저.** 타입을 손으로 중복 정의하지 않는다.

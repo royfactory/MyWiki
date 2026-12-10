@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IsoDateTime } from './common.js';
 import { ResolvedPage } from './page.js';
 import { UserRef } from './user.js';
+import { PROVISIONAL } from '../defaults/provisional.js';
 
 // CMT-01~03 댓글 계약 (04 §8.5, ADR-08). 인라인 댓글 위치는 문서 밖에 저장한다.
 
@@ -10,7 +11,7 @@ import { UserRef } from './user.js';
 export const COMMENT_MARKS = ['bold', 'italic', 'code', 'link'] as const;
 export const COMMENT_TEXT_MAX = 10_000;
 /** M2 보안 M-1: 댓글 하나의 사람 멘션 상한 (서로 다른 사람 수, 넘으면 400) */
-export const COMMENT_USER_MENTIONS_MAX = 20;
+export const COMMENT_USER_MENTIONS_MAX = PROVISIONAL.commentUserMentionsMax; // D-CMT01
 
 const CommentMark = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bold') }),

@@ -188,7 +188,7 @@ export const collabDocumentSize = registry.register(
 export const collabUpdatesRejected = registry.register(
   new Counter({
     name: 'libro_collab_updates_rejected_total',
-    help: '거부한 업데이트 (reason: read_only·too_large) — 연결을 끊는다',
+    help: '거부한 업데이트 (reason: read_only·too_large·forbidden) — 연결을 끊는다',
     labels: ['reason'],
   }),
 );

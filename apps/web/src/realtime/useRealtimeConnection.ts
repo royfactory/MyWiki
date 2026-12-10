@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { logout } from '../api/client';
 import { RealtimeClient } from './client';
 import { dispatchEphemeral } from './ephemeral';
+import { whenIdle } from '../lib/firstScreen';
 import { applyEvent } from './handlers';
 
 let shared: RealtimeClient | null = null;
@@ -42,9 +43,15 @@ export function useRealtimeConnection(cursor: number | undefined) {
     });
     shared = client;
     if (subs.size) client.setPages([...subs.keys()]);
-    client.start(start);
+    // NFR-01 첫 화면(페이지·bootstrap 요청과 그리기)이 먼저 — 연결은 한가할 때. 빠진 이벤트는 커서로 다시 받는다
+    let started = false;
+    whenIdle(() => {
+      if (shared !== client) return;
+      started = true;
+      client.start(start);
+    });
     return () => {
-      client.stop();
+      if (started) client.stop();
       if (shared === client) shared = null;
     };
     // 커서는 처음 연결할 때만 쓴다(이후는 클라이언트가 이어 간다) → 의존성은 "커서를 받았는가"만

@@ -1,7 +1,8 @@
 # 폴더 구조 · 작업 도구 · 세아리브로
 
 > 기준 문서: [04-architecture.md](./04-architecture.md) §4, [06-design-system.md](./06-design-system.md) §7, §11.2
-> 작성일: 2026-12-10 · 상태: **확정 (v1.0)**
+> 작성일: 2026-12-10 · 상태: **확정 (v1.1)**
+> 이 장에서 알 수 있는 것: 저장소 폴더와 패키지 의존성 방향, 이름 규칙, 개발 포트, CLAUDE.md·에이전트·스킬 배치. 2026-12-10 점검에서 실제 디렉터리와 대조했다.
 
 ---
 
@@ -11,18 +12,19 @@
 /workshop/MyWiki
 ├── CLAUDE.md                 # 루트 규칙 (모든 작업자가 먼저 읽음)
 ├── package.json              # pnpm workspace 루트, 스크립트
-├── pnpm-workspace.yaml       # apps/* packages/* tests/* tools/*
+├── pnpm-workspace.yaml       # apps/* packages/* tests/e2e tools/*
 ├── turbo.json · tsconfig.base.json · eslint.config.js · .prettierrc
 ├── .env.example              # 포트·개발용 값 (LIBRO_*)
 ├── apps/
 │   ├── web/                  # React SPA (웹·데스크톱 공용 UI)
 │   │   ├── src/app/          #   라우터, 셸(사이드바·상단 바·우측 패널)
-│   │   ├── src/features/     #   pages, editor, collab, comments, search, database, sharing, trash, templates, notifications, admin, settings
+│   │   ├── src/features/     #   pages, tree, teamspaces, comments, presence, notifications, search, sharing, database, templates, versions, trash, verification, files, io, home, admin, settings, auth, errors, placeholder (편집기 화면·공동 편집 연결은 pages, 블록 UI는 `packages/editor/react`; m3는 M3 화면 묶음 테스트)
 │   │   ├── src/api/          #   REST 클라이언트 + TanStack Query 훅
 │   │   ├── src/realtime/     #   이벤트 WebSocket 클라이언트
 │   │   ├── src/lib/          #   basePath, i18n, platform(데스크톱 브리지)
+│   │   ├── src/stores/       #   클라이언트 상태
 │   │   ├── src/i18n/         #   ko.json, en.json
-│   │   └── scripts/serve-proxied.mjs   # 빌드 결과 + API/WS 프록시 (포트 5280, base path)
+│   │   └── scripts/serve-proxied.mjs   # 빌드 결과 + API/WS·S3 프록시, 보안 헤더, 사전 압축 (포트 5280, base path)
 │   ├── server/               # NestJS: --role=api|gateway|collab|worker
 │   │   ├── src/roles/        #   역할별 시작 코드
 │   │   ├── src/common/       #   infra(DB·Redis·로그), metrics(/metrics), permission(can), errors, rate-limit, auth
@@ -30,6 +32,7 @@
 │   │   ├── src/realtime/     #   publisher, gateway
 │   │   ├── src/collab/       #   Hocuspocus 서버, 저장·파생 추출, 내부 명령
 │   │   ├── src/jobs/         #   jobs 러너, 핸들러, cron
+│   │   ├── src/cli/          #   운영 명령(색인 재구축 등)
 │   │   └── test/             #   integration, realtime, collab
 │   └── desktop/              # Electron 셸
 ├── packages/
@@ -39,6 +42,7 @@
 │   ├── providers/            # @libro/providers — Storage, Mail, Auth, Directory, Search, Convert
 │   ├── ui/                   # @libro/ui — 디자인 시스템 컴포넌트, 토큰, tailwind 프리셋
 │   └── config/               # @libro/config — tsconfig·eslint 공용 설정
+├── scripts/proxied-build.mjs  # pnpm proxied: base path로 웹 빌드
 ├── infra/                    # docker compose (프로젝트 sae-a-libro), postgres(+pg_bigm) 이미지, storage 설정, monitoring(알림 규칙 예시)
 ├── tests/
 │   ├── e2e/                  # @libro/e2e — Playwright (timezoneId Asia/Seoul)
@@ -89,6 +93,7 @@ apps/desktop ─▶ @libro/shared (브리지 타입만)
 | Mailpit SMTP / UI | 1026 / 8026 | `LIBRO_SMTP_PORT` |
 | Mock OIDC | 9180 | `LIBRO_OIDC_PORT` |
 | QA 스택 (QA 에이전트) | 4300~4303 · 웹 5290 · pg 5434 · redis 6381 | QA 전용 |
+| QA 스택 collab 내부 | 4313 | `tests/e2e/stack/env.sh` |
 | 부하용 인스턴스 | api 4400 · gateway 4401 · worker 4402 · collab 4403(내부 4413) · collab2 4404(내부 4414) · pg 5435(`sae-a-libro-load-pg`, DB `libro_load`) · redis 6382(`sae-a-libro-load-redis`) | `tests/load/instance.sh` |
 
 ## 5. CLAUDE.md 배치

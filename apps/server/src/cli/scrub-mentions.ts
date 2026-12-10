@@ -83,7 +83,7 @@ try {
     // jsonb 비교 (키 순서와 무관)
     const { rows: upd } = await conn.db.execute(sql`
       UPDATE comments SET body = ${JSON.stringify(s.doc)}::jsonb, body_text = ${s.text}
-       WHERE id = ${c.id} AND (body IS DISTINCT FROM ${JSON.stringify(s.doc)}::jsonb OR body_text IS DISTINCT FROM ${s.text})
+       WHERE workspace_id = ${c.workspace_id} AND id = ${c.id} AND (body IS DISTINCT FROM ${JSON.stringify(s.doc)}::jsonb OR body_text IS DISTINCT FROM ${s.text})
        RETURNING id`);
     if (upd.length) commentsChanged++;
   }

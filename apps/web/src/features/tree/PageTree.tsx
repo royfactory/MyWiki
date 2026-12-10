@@ -23,8 +23,9 @@ import { blockDragOver, blockDrop } from './blockDrop';
 import { dropPosition, PAGE_MIME, useTreeDnd } from './dnd';
 import { useBlockDrag } from '../../stores/blockDrag';
 import { ensureTabStop, focusItem, onTreeKeyDown } from './keyboard';
-import { TreeRow } from './TreeRow';
+import { pageLockLabels, TreeRow, treeItemName } from './TreeRow';
 import { newDatabase, openCsvImport } from '../database/actions';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 /** 트리 하나 (role="tree"). 안의 행은 role="treeitem" + aria-level·aria-expanded, roving tabindex */
 export function Tree({ label, children }: { label: string; children: ReactNode }) {
@@ -70,6 +71,8 @@ export function PageIcon({
 }) {
   if (icon?.type === 'emoji')
     return <span className={`text-[15px] leading-none ${className ?? ''}`}>{icon.value}</span>;
+  // PAGE-02 업로드 이미지: 트리 18px 정사각 (06 §5.2)
+  if (icon?.type === 'file') return <PageIconGlyph icon={icon} size={18} />;
   if (kind === 'database')
     return (
       <Database size={16} strokeWidth={1.75} className={className ?? 'text-on-sidebar-muted'} />
@@ -198,6 +201,7 @@ function PageNode({ item, scope, level }: { item: TreeItem; scope: TreeScope; le
   const isFav = !!favs.data?.some((f: FavoriteItem) => f.pageId === item.id);
   const href = `/p/${item.id}`;
   const title = item.title || t('page.untitled');
+  const lockLabel = pageLockLabels(item, t);
   const drop = useDropHandlers(
     item.id,
     (pos) =>
@@ -310,7 +314,7 @@ function PageNode({ item, scope, level }: { item: TreeItem; scope: TreeScope; le
       aria-level={level}
       aria-expanded={item.hasChildren ? expanded : undefined}
       aria-selected={current}
-      aria-label={title}
+      aria-label={treeItemName(title, lockLabel)}
       tabIndex={current ? 0 : -1}
       data-key={item.id}
       data-href={href}
@@ -332,6 +336,7 @@ function PageNode({ item, scope, level }: { item: TreeItem; scope: TreeScope; le
         onActivate={() => nav(href)}
         current={current}
         locked={!item.inherit || item.locked}
+        {...(lockLabel ? { lockLabel } : {})}
         dragId={item.id}
         dropKey={item.id}
         allowSiblings

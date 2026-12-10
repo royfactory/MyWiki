@@ -11,6 +11,7 @@ import {
   type ThreadDto,
   type ThreadKind,
   type ThreadMutationResponse,
+  PROVISIONAL,
 } from '@libro/shared';
 import { sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
@@ -27,7 +28,7 @@ import { autoFollow, snippetOf } from '../notifications/notify.js';
 import { UserRefs } from '../users/user-refs.js';
 
 /** 같은 스레드 해결 알림 간격 (M2 보안 L-1) */
-const RESOLVE_NOTIFY_SEC = 600;
+const RESOLVE_NOTIFY_SEC = PROVISIONAL.resolveNotifySec; // D-CMT01
 
 type ThreadRow = {
   id: string;
@@ -280,7 +281,7 @@ export class CommentsService {
         INSERT INTO comments (id, thread_id, workspace_id, page_id, author_id, body, body_text)
         VALUES (${commentId}, ${threadId}, ${ws}, ${pageId}, ${a.userId}, ${JSON.stringify(s.doc)}::jsonb, ${s.text})`);
       await tx.execute(
-        sql`UPDATE comment_threads SET last_comment_at = now() WHERE id = ${threadId}`,
+        sql`UPDATE comment_threads SET last_comment_at = now() WHERE workspace_id = ${ws} AND id = ${threadId}`,
       );
       await autoFollow(tx, ws, pageId, [a.userId], 'commented');
       await this.refreshSearch(tx, ws, pageId);
@@ -328,7 +329,7 @@ export class CommentsService {
     const s = await this.clean(a.workspaceId, body);
     return this.mutate(a, c, 'comment.updated', async (tx) => {
       await tx.execute(
-        sql`UPDATE comments SET body = ${JSON.stringify(s.doc)}::jsonb, body_text = ${s.text}, edited_at = now() WHERE id = ${id}`,
+        sql`UPDATE comments SET body = ${JSON.stringify(s.doc)}::jsonb, body_text = ${s.text}, edited_at = now() WHERE workspace_id = ${a.workspaceId} AND id = ${id}`,
       );
       // M2 보안 L-2: 이 댓글로 만든 알림 요약도 고친다
       await tx.execute(sql`
@@ -345,7 +346,7 @@ export class CommentsService {
     else await this.perms.assert(a, 'comment.delete_any', c.page_id);
     return this.mutate(a, c, 'comment.deleted', async (tx) => {
       await tx.execute(
-        sql`UPDATE comments SET deleted_at = now(), body = ${JSON.stringify(EMPTY_BODY)}::jsonb, body_text = '' WHERE id = ${id}`,
+        sql`UPDATE comments SET deleted_at = now(), body = ${JSON.stringify(EMPTY_BODY)}::jsonb, body_text = '' WHERE workspace_id = ${a.workspaceId} AND id = ${id}`,
       );
       // M2 보안 L-2: 지운 댓글의 알림 요약을 지운다 (이메일은 보내기 직전에 한 번 더 본다)
       await tx.execute(sql`
@@ -396,8 +397,8 @@ export class CommentsService {
     const { result, events } = await this.publisher.run(async (tx, ev) => {
       await tx.execute(
         resolved
-          ? sql`UPDATE comment_threads SET resolved_at = COALESCE(resolved_at, now()), resolved_by = COALESCE(resolved_by, ${a.userId}::uuid) WHERE id = ${threadId}`
-          : sql`UPDATE comment_threads SET resolved_at = NULL, resolved_by = NULL WHERE id = ${threadId}`,
+          ? sql`UPDATE comment_threads SET resolved_at = COALESCE(resolved_at, now()), resolved_by = COALESCE(resolved_by, ${a.userId}::uuid) WHERE workspace_id = ${ws} AND id = ${threadId}`
+          : sql`UPDATE comment_threads SET resolved_at = NULL, resolved_by = NULL WHERE workspace_id = ${ws} AND id = ${threadId}`,
       );
       await this.refreshSearch(tx, ws, t.page_id);
       const [thread] = await this.toDtos(

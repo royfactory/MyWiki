@@ -73,6 +73,7 @@ import { AdminMembersService } from './modules/admin/admin-members.service.js';
 import { AdminTeamspacesController } from './modules/admin/admin-teamspaces.controller.js';
 import { AdminWorkspaceController } from './modules/admin/admin-workspace.controller.js';
 import { AuditLogsController } from './modules/admin/audit-logs.controller.js';
+import { ActivityController } from './modules/activity/activity.controller.js';
 
 @Global()
 @Module({})
@@ -116,6 +117,7 @@ export class AppModule {
         AdminTeamspacesController,
         AdminWorkspaceController,
         AuditLogsController,
+        ActivityController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },

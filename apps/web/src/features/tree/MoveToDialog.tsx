@@ -1,4 +1,4 @@
-import type { PageDto, PageLocation } from '@libro/shared';
+import type { PageDto, PageIcon, PageLocation } from '@libro/shared';
 import { Dialog, cn, useToast } from '@libro/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileText, Lock, Users } from 'lucide-react';
@@ -10,6 +10,7 @@ import { composing } from '../../lib/keys';
 import { pathText } from '../search/Highlight';
 import { useDebounced } from '../sharing/SubjectSearch';
 import { requestMove } from './actions';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 /** QA B2 페이지 메뉴 "이동": 위치(팀스페이스·개인 공간)나 페이지를 검색해 고른다 → 같은 이동 미리보기·확인(PAGE-04) */
 export function MoveToDialog({ page, onClose }: { page: PageDto; onClose: () => void }) {
@@ -25,7 +26,7 @@ export function MoveToDialog({ page, onClose }: { page: PageDto; onClose: () => 
     label: string;
     detail: string;
     icon: 'ts' | 'private' | 'page';
-    emoji?: string;
+    pageIcon?: PageIcon | null;
     to: PageLocation;
   };
   const places: Row[] = [
@@ -63,7 +64,7 @@ export function MoveToDialog({ page, onClose }: { page: PageDto; onClose: () => 
       label: x.page.title || t('page.untitled'),
       detail: pathText(x.path, x.page.teamspace),
       icon: 'page' as const,
-      ...(x.page.icon?.type === 'emoji' ? { emoji: x.page.icon.value } : {}),
+      pageIcon: x.page.icon,
       to: { parentId: x.page.id },
     }));
   const rows = [...places, ...pages];
@@ -145,7 +146,7 @@ export function MoveToDialog({ page, onClose }: { page: PageDto; onClose: () => 
               ) : r.icon === 'private' ? (
                 <Lock size={14} />
               ) : (
-                (r.emoji ?? <FileText size={14} />)
+                <PageIconGlyph icon={r.pageIcon} size={16} fallback={<FileText size={14} />} />
               )}
             </span>
             <span className="min-w-0 shrink truncate text-ui-body text-primary">{r.label}</span>

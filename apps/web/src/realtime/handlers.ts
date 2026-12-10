@@ -19,6 +19,7 @@ import { notifyDesktop } from '../lib/platform/desktop';
 import {
   applyRowOrder,
   applySchemaChange,
+  ensureRowUsers,
   insertRows,
   patchRowValues,
   removeRows,
@@ -27,6 +28,27 @@ import { applyJobEvent } from '../lib/jobs';
 import { applyIoJobEvent } from '../api/io';
 
 // 이벤트 → TanStack Query 캐시 반영 (04 §10.3). 같은 이벤트를 두 번 받아도 결과가 같게(seq 필터 + 집합 연산·upsert)
+
+function activityTargets(ev: EventFrame): string[] {
+  switch (ev.type) {
+    case 'page.updated': {
+      const d = ev.data as EventData<'page.updated'>;
+      return 'locked' in d.changes ? [d.pageId] : [];
+    }
+    case 'page.moved':
+      return [(ev.data as EventData<'page.moved'>).pageId];
+    case 'verification.changed':
+      return [(ev.data as EventData<'verification.changed'>).pageId];
+    case 'page.trashed':
+      return [(ev.data as EventData<'page.trashed'>).rootId];
+    case 'page.restored':
+      return (ev.data as EventData<'page.restored'>).pageIds;
+    case 'page.access_changed':
+      return (ev.data as EventData<'page.access_changed'>).pageIds;
+    default:
+      return [];
+  }
+}
 
 export function applyEvent(qc: QueryClient, ev: EventFrame) {
   if (!isEventType(ev.type)) return;
@@ -39,6 +61,9 @@ export function applyEvent(qc: QueryClient, ev: EventFrame) {
     patchBoot((b) => ({ ...b, favorites: b.favorites.filter((f) => !set.has(f.pageId)) }));
     for (const id of ids) void qc.invalidateQueries({ queryKey: qk.page(id) });
   };
+  // VRF-01 활동 기록에 남는 변화(검증·잠금·이동·권한·복원·휴지통)는 그 페이지의 활동 목록을 다시 받는다 (무효화라 몇 번 와도 같다)
+  for (const id of activityTargets(ev))
+    void qc.invalidateQueries({ queryKey: qk.pageActivity(id) });
   switch (ev.type) {
     case 'page.created': {
       const d = ev.data as EventData<'page.created'>;
@@ -150,7 +175,9 @@ export function applyEvent(qc: QueryClient, ev: EventFrame) {
     case 'notification.created': {
       const n = (ev.data as EventData<'notification.created'>).notification;
       const fresh = upsertNotification(qc, n);
-      if (fresh) {
+      // 목록을 아직 받지 않아 묶인 알림인지 모르면 서버 수로 맞춘다(두 번 받아도 같은 값)
+      if (fresh === 'unknown') void qc.invalidateQueries({ queryKey: qk.unread });
+      if (fresh === 'new') {
         qc.setQueryData<number>(qk.unread, (c) => (c ?? 0) + 1);
         announce('notification');
         // NOTI-04 데스크톱 앱이면 OS 알림 (브라우저는 탭 제목 숫자만)
@@ -192,6 +219,7 @@ export function applyEvent(qc: QueryClient, ev: EventFrame) {
     case 'db.row_created': {
       const d = ev.data as EventData<'db.row_created'>;
       insertRows(qc, d.dbId, d.rows);
+      ensureRowUsers(qc, d.dbId, d.rows);
       return;
     }
     case 'db.row_updated': {

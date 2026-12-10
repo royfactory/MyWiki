@@ -5,6 +5,7 @@ import { Avatar } from '@libro/ui';
 import { usePageInfo } from '../../api/pages';
 import { errorText, LOCALE, t } from '../../i18n';
 import { fmtDateTime } from '../../lib/format';
+import { PageActivity } from './PageActivity';
 
 const dt = (iso: string) => fmtDateTime(iso);
 const num = (n: number) => new Intl.NumberFormat(LOCALE).format(n);
@@ -30,33 +31,37 @@ export function PageInfoPanel({ pageId }: { pageId: string }) {
     </span>
   );
   return (
-    <dl className="m-0 divide-y divide-line px-4">
-      {row(t('info.createdBy'), who(i.createdBy, i.createdAt))}
-      {row(t('info.updatedBy'), who(i.updatedBy, i.updatedAt))}
-      {row(
-        t('info.chars'),
-        t('info.charsValue', { n: num(i.charCount), m: num(i.charCountWithSpaces) }),
-      )}
-      {row(t('info.blocks'), num(i.blockCount))}
-      {/* QA B8 · VRF-01 검증 상태 */}
-      {row(
-        t('verify.row'),
-        verification ? (
-          <span className="flex flex-col items-start gap-1">
-            <VerificationBadge v={verification} />
-            {verification.verifiedBy && (
-              <span className="text-ui-caption text-tertiary">
-                {t('verify.by', {
-                  name: verification.verifiedBy.name,
-                  date: dt(verification.verifiedAt),
-                })}
-              </span>
-            )}
-          </span>
-        ) : (
-          <span className="text-tertiary">{t('verify.count.unverified')}</span>
-        ),
-      )}
-    </dl>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <dl className="m-0 divide-y divide-line px-4">
+        {row(t('info.createdBy'), who(i.createdBy, i.createdAt))}
+        {row(t('info.updatedBy'), who(i.updatedBy, i.updatedAt))}
+        {row(
+          t('info.chars'),
+          t('info.charsValue', { n: num(i.charCount), m: num(i.charCountWithSpaces) }),
+        )}
+        {row(t('info.blocks'), num(i.blockCount))}
+        {/* QA B8 · VRF-01 검증 상태 */}
+        {row(
+          t('verify.row'),
+          verification ? (
+            <span className="flex flex-col items-start gap-1">
+              <VerificationBadge v={verification} />
+              {verification.verifiedBy && (
+                <span className="text-ui-caption text-tertiary">
+                  {t('verify.by', {
+                    name: verification.verifiedBy.name,
+                    date: dt(verification.verifiedAt),
+                  })}
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="text-tertiary">{t('verify.count.unverified')}</span>
+          ),
+        )}
+      </dl>
+      {/* VRF-01 활동 기록 (검증·해제·잠금·이동·권한·복원·휴지통·가져오기·내보내기) */}
+      <PageActivity pageId={pageId} />
+    </div>
   );
 }

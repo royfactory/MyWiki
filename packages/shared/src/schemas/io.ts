@@ -1,36 +1,38 @@
 import { z } from 'zod';
 import { IsoDateTime } from './common.js';
+import { PROVISIONAL } from '../defaults/provisional.js';
 
 // IO-01~06 가져오기·내보내기 계약 (04 §8.9). CSV 가져오기·내보내기는 DB-08(database.ts)에 따로 있다.
 // 흐름: POST /imports/uploads → 서명 URL로 PUT → POST /imports {uploadId, target} → job.progress·job.completed
 //      POST /exports → job.progress·job.completed → GET /exports/:id/download
 
 /** IO 상한 (08 D-IO01). 바꾸면 08도 고친다 */
+/** D-IO01 사람이 정할 상한은 PROVISIONAL.io (08), 나머지는 구현 값 */
 export const IO_LIMITS = {
   /** IO-01 .md 하나 / .zip 업로드 */
-  markdownMaxBytes: 50 * 1024 * 1024,
+  markdownMaxBytes: PROVISIONAL.io.markdownMaxBytes,
   /** IO-02 .docx 하나 최대 50MB */
-  docxMaxBytes: 50 * 1024 * 1024,
+  docxMaxBytes: PROVISIONAL.io.docxMaxBytes,
   /** IO-03 Confluence HTML 내보내기 zip */
-  confluenceMaxBytes: 200 * 1024 * 1024,
+  confluenceMaxBytes: PROVISIONAL.io.confluenceMaxBytes,
   /** zip 안 항목 수 (폴더 포함) */
-  zipMaxEntries: 5_000,
+  zipMaxEntries: PROVISIONAL.io.zipMaxEntries,
   /** zip을 풀었을 때 전체 크기 (zip bomb 방지) */
-  zipMaxUncompressedBytes: 200 * 1024 * 1024,
+  zipMaxUncompressedBytes: PROVISIONAL.io.zipMaxUncompressedBytes,
   /** 가져오기 한 번에 만드는 페이지 수 */
-  importPagesMax: 1_000,
+  importPagesMax: PROVISIONAL.io.importPagesMax,
   /** 가져오는 이미지·첨부 하나 */
-  importFileMaxBytes: 25 * 1024 * 1024,
+  importFileMaxBytes: PROVISIONAL.io.importFileMaxBytes,
   /** IO-06 사용자당 동시(대기 + 실행) 가져오기·내보내기 */
-  concurrentJobsPerUser: 3,
+  concurrentJobsPerUser: PROVISIONAL.io.concurrentJobsPerUser,
   /** IO-06 결과 파일·올린 원본 보관 (시간) */
-  resultTtlHours: 24,
+  resultTtlHours: PROVISIONAL.io.resultTtlHours,
   /** 업로드 서명 URL 수명 (초) */
   uploadTtlSec: 15 * 60,
   /** 내보내기 한 번에 담는 페이지 수 (하위 포함) */
-  exportPagesMax: 2_000,
+  exportPagesMax: PROVISIONAL.io.exportPagesMax,
   /** PDF 하위 포함 최대 페이지 수 */
-  pdfPagesMax: 300,
+  pdfPagesMax: PROVISIONAL.io.pdfPagesMax,
   /** PDF 렌더 동시 개수 (worker 프로세스당) · 한 건 제한 시간 */
   pdfConcurrency: 2,
   pdfTimeoutMs: 120_000,
@@ -38,7 +40,7 @@ export const IO_LIMITS = {
   convertTimeoutMs: 60_000,
   importTimeoutMs: 30 * 60_000,
   /** 시작 요청 Rate limit (사용자당 시간당) */
-  requestsPerHour: 60,
+  requestsPerHour: PROVISIONAL.io.requestsPerHour,
 } as const;
 
 export const ImportKind = z.enum(['markdown', 'docx', 'confluence']);

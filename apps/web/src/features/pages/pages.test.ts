@@ -6,6 +6,7 @@ import { saveStatus, type CollabState } from './useCollab';
 
 const base: CollabState = {
   status: 'connected',
+  offline: false,
   synced: true,
   localReady: true,
   unsynced: 0,
@@ -47,6 +48,12 @@ describe('페이지 화면 도우미', () => {
     expect(
       saveStatus({ ...base, status: 'connecting', synced: false, localReady: false }).key,
     ).toBe('save.connecting');
+    // COL-03 브라우저 offline이면 다시 시도하느라 connecting이어도 오프라인
+    expect(saveStatus({ ...base, status: 'connecting', offline: true, unsynced: 2 })).toEqual({
+      key: 'save.offlinePending',
+      count: 2,
+    });
+    expect(saveStatus({ ...base, offline: true }).key).toBe('save.offline');
   });
 
   it('BLK-07 내부 페이지 URL → pageId (같은 origin + base만)', () => {

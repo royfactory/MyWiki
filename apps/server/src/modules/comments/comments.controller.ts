@@ -25,7 +25,7 @@ import { CurrentActor, Perm } from '../../common/auth/decorators.js';
 import type { Actor } from '../../common/auth/context.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS } from '../../common/infra/tokens.js';
-import { rateLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite } from '../../common/rate-limit/rate-limit.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
 import { CommentsService } from './comments.service.js';
@@ -55,7 +55,7 @@ export class CommentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(CreateCommentBody)) body: CreateCommentBody,
   ): Promise<CreateCommentResponse> {
-    await rateLimit(this.conn.redis, 'comment', a.userId, 30, 60);
+    await limitWrite(this.conn.redis, 'comment', a.userId);
     return respond(CreateCommentResponse, await this.comments.create(a, id, body));
   }
 
@@ -68,7 +68,7 @@ export class CommentsController {
     @Body(new ZodPipe(UpdateCommentBody)) body: UpdateCommentBody,
   ): Promise<CommentMutationResponse> {
     // M2 보안 L-1: 댓글 쓰기 계열 전체 제한
-    await rateLimit(this.conn.redis, 'comment-write', a.userId, 60, 60);
+    await limitWrite(this.conn.redis, 'comment-write', a.userId);
     return respond(CommentMutationResponse, await this.comments.update(a, id, body.body));
   }
 
@@ -80,7 +80,7 @@ export class CommentsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CommentMutationResponse> {
     // M2 보안 L-1: 댓글 쓰기 계열 전체 제한
-    await rateLimit(this.conn.redis, 'comment-write', a.userId, 60, 60);
+    await limitWrite(this.conn.redis, 'comment-write', a.userId);
     return respond(CommentMutationResponse, await this.comments.remove(a, id));
   }
 
@@ -93,7 +93,7 @@ export class CommentsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ThreadMutationResponse> {
     // M2 보안 L-1: 댓글 쓰기 계열 전체 제한
-    await rateLimit(this.conn.redis, 'comment-write', a.userId, 60, 60);
+    await limitWrite(this.conn.redis, 'comment-write', a.userId);
     return respond(ThreadMutationResponse, await this.comments.setResolved(a, id, true));
   }
 
@@ -105,7 +105,7 @@ export class CommentsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ThreadMutationResponse> {
     // M2 보안 L-1: 댓글 쓰기 계열 전체 제한
-    await rateLimit(this.conn.redis, 'comment-write', a.userId, 60, 60);
+    await limitWrite(this.conn.redis, 'comment-write', a.userId);
     return respond(ThreadMutationResponse, await this.comments.setResolved(a, id, false));
   }
 }

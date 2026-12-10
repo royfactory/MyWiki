@@ -152,7 +152,7 @@ export class TreeController {
       (p.parent_id IS NULL AND p.teamspace_id IS NULL AND p.owner_user_id <> ${a.userId})
       OR (p.parent_id IS NULL AND p.teamspace_id IS NOT NULL AND NOT (p.teamspace_id = ANY(${tsArr})))
       OR (p.parent_id IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM pages pp WHERE pp.id = p.parent_id AND pp.deleted_at IS NULL AND ${visibleClause('pp', vis)})))`;
+            SELECT 1 FROM pages pp WHERE pp.workspace_id = ${a.workspaceId} AND pp.id = p.parent_id AND pp.deleted_at IS NULL AND ${visibleClause('pp', vis)})))`;
     const r = await this.children(a, where, q, vis);
     const ids = r.items.map((i) => i.id);
     const extra = ids.length

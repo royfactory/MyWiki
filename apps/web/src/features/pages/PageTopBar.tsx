@@ -32,6 +32,7 @@ import { MoveToDialog } from '../tree/MoveToDialog';
 import { SaveTemplateDialog } from '../templates/SaveTemplateDialog';
 import { useUnverify, VerifyDialog } from '../verification/Verification';
 import type { saveStatus } from './useCollab';
+import { PageIconGlyph } from './PageIconGlyph';
 
 type Visible = Extract<BreadcrumbItem, { hidden: false }>;
 
@@ -65,6 +66,7 @@ export function Breadcrumbs({ page }: { page: PageDto }) {
       : {
           key: it.id,
           label: `${it.icon?.type === 'emoji' ? `${it.icon.value} ` : ''}${it.title || t('page.untitled')}`,
+          ...(it.icon?.type === 'file' ? { icon: <PageIconGlyph icon={it.icon} size={16} /> } : {}),
           onSelect: () => nav(`/p/${it.id}`),
         },
   );
@@ -108,9 +110,14 @@ export function Breadcrumbs({ page }: { page: PageDto }) {
 
 function Crumb({ item, current }: { item: Visible; current: boolean }) {
   const label = `${item.icon?.type === 'emoji' ? `${item.icon.value} ` : ''}${item.title || t('page.untitled')}`;
+  // PAGE-02 업로드 이미지 아이콘은 글자 앞 16px 정사각
+  const img = item.icon?.type === 'file' && (
+    <PageIconGlyph icon={item.icon} size={16} className="mr-1 align-[-3px]" />
+  );
   if (current)
     return (
       <span aria-current="page" className="truncate text-primary">
+        {img}
         {label}
       </span>
     );
@@ -119,6 +126,7 @@ function Crumb({ item, current }: { item: Visible; current: boolean }) {
       to={`/p/${item.id}`}
       className="max-w-[160px] truncate rounded-xs px-0.5 hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"
     >
+      {img}
       {label}
     </Link>
   );

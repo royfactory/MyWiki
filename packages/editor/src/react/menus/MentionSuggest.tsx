@@ -1,6 +1,7 @@
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import { ReactRenderer } from '@tiptap/react';
+import { PageIconImage } from '../views/PageIconImage.js';
 import { exitSuggestion, Suggestion, type SuggestionProps } from '@tiptap/suggestion';
 import type { MentionSuggestResponse } from '@libro/shared';
 import { Calendar, FileText } from 'lucide-react';
@@ -25,7 +26,15 @@ export type MentionItem =
       avatarUrl: string | null;
       canView: boolean | null;
     }
-  | { type: 'page'; id: string; title: string; emoji: string | null; teamspace: string | null }
+  | {
+      type: 'page';
+      id: string;
+      title: string;
+      emoji: string | null;
+      /** PAGE-02 업로드 이미지 아이콘 */
+      iconFileId?: string | null;
+      teamspace: string | null;
+    }
   | { type: 'date'; date: string; kind: 'today' | 'tomorrow' | 'yesterday' | 'date' };
 
 export interface MentionSuggestOptions {
@@ -62,6 +71,7 @@ export function toItems(
           id: p.id,
           title: p.title,
           emoji: p.icon?.type === 'emoji' ? p.icon.value : null,
+          iconFileId: p.icon?.type === 'file' ? p.icon.fileId : null,
           teamspace: p.teamspace?.name ?? null,
         }))
       : []),
@@ -325,7 +335,16 @@ const MentionList = forwardRef<ListHandle, ListProps>(function MentionList(
                     {it.type === 'user' ? (
                       <UserAvatar id={it.id} name={it.name} src={it.avatarUrl} />
                     ) : it.type === 'page' ? (
-                      it.emoji ? (
+                      it.iconFileId ? (
+                        <PageIconImage
+                          fileId={it.iconFileId}
+                          size={20}
+                          className="mx-0.5"
+                          fallback={
+                            <FileText aria-hidden size={18} className="shrink-0 text-secondary" />
+                          }
+                        />
+                      ) : it.emoji ? (
                         <span
                           aria-hidden
                           className="inline-flex size-6 items-center justify-center"

@@ -15,6 +15,8 @@ export const DESKTOP_IPC = {
   showNotification: 'libro:desktop:show-notification',
   setBadge: 'libro:desktop:set-badge',
   openWindow: 'libro:desktop:open-window',
+  /** UX-02 셸 메뉴·대화상자 언어 */
+  setLanguage: 'libro:desktop:set-language',
   /** 렌더러가 push 이벤트를 듣기 시작·그만둘 때 (main은 듣는 창에만 보내고, 아니면 주소를 직접 연다) */
   listen: 'libro:desktop:listen',
   // main → 렌더러 (push)

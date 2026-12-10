@@ -6,9 +6,10 @@ import type { PermissionService } from '../../common/permission/permission.servi
 import type { Publisher } from '../../realtime/publisher/publisher.js';
 import type { NotifyItem } from '../notifications/notify.js';
 import { VERIFY_DUE_SOON_DAYS } from './verification.repo.js';
+import { PROVISIONAL } from '@libro/shared';
 
 /** VRF-02 검토 알림 시각 (KST 09:00 이후 첫 실행). D-VRF 잠정 */
-export const REVIEW_NOTIFY_HOUR_KST = 9;
+export const REVIEW_NOTIFY_HOUR_KST = PROVISIONAL.reviewNotifyHourKst; // D-VRF03
 
 const kstHour = (now: Date) => (now.getUTCHours() + 9) % 24;
 /** 오늘(KST) 끝 = 내일 00:00 KST */
@@ -30,9 +31,10 @@ export async function reviewReminders(
   const { db, perms, publisher } = deps;
   await db.execute(sql`
     UPDATE search_docs s SET verified = false FROM page_verifications v
-     WHERE v.page_id = s.page_id AND s.verified AND v.expires_at IS NOT NULL AND v.expires_at <= ${now}`);
+     WHERE v.workspace_id = s.workspace_id AND v.page_id = s.page_id AND s.verified AND v.expires_at IS NOT NULL AND v.expires_at <= ${now}`);
   if (kstHour(now) < REVIEW_NOTIFY_HOUR_KST) return { due: 0, expired: 0 };
   const end = kstTomorrow(now);
+  // tenant-scope: 모든 워크스페이스를 도는 검토 알림 cron. 행마다 workspace_id를 들고 다닌다
   const { rows } = await db.execute<{
     page_id: string;
     workspace_id: string;
@@ -65,8 +67,8 @@ export async function reviewReminders(
     await publisher.run(async (tx, ev) => {
       await tx.execute(
         r.kind === 'expired'
-          ? sql`UPDATE page_verifications SET notified_due_at = now(), notified_14d_at = COALESCE(notified_14d_at, now()) WHERE page_id = ${r.page_id}`
-          : sql`UPDATE page_verifications SET notified_14d_at = now() WHERE page_id = ${r.page_id}`,
+          ? sql`UPDATE page_verifications SET notified_due_at = now(), notified_14d_at = COALESCE(notified_14d_at, now()) WHERE workspace_id = ${ws} AND page_id = ${r.page_id}`
+          : sql`UPDATE page_verifications SET notified_14d_at = now() WHERE workspace_id = ${ws} AND page_id = ${r.page_id}`,
       );
       const items: NotifyItem[] = recipients.map((u) => ({
         type,

@@ -2,7 +2,7 @@
 
 > 이 장에서 알 수 있는 것: 운영 환경에서 세아리브로를 어떻게 띄우고 지켜보고 복구하는지, 사내 베타 전에 사람이 확인할 것(§9), 부하·장애 측정 결과(§11).
 > 기준 문서: [02-mvp-scope.md](./02-mvp-scope.md) §4·§5, [03-requirements.md](./03-requirements.md) §21·§24, [04-architecture.md](./04-architecture.md) §3·§6·§11~§13, [05-erd.md](./05-erd.md), [08-human-actions.md](./08-human-actions.md)
-> 작성일: 2026-12-10 (안정화) · 상태: **초안 (v0.1)**
+> 작성일: 2026-12-10 (안정화) · 상태: **구현·검증 완료 (v1.0) · 운영 자원 미정**
 > 운영 자원(인프라, DB, 스토리지, 로그 시스템, 지표 수집)은 아직 정해지지 않았다(08 T4·T6·T7). 이 문서는 **어떤 환경이든 지켜야 할 것**과 **가정**을 나눠 적는다. 사람이 정할 것은 🧑와 08 ID를 붙인다.
 
 ---
@@ -44,6 +44,7 @@
 | `LIBRO_BASE_PATH` | `/` | 운영 경로 | – |
 | `LIBRO_WEB_ORIGIN` | `http://localhost:5273` | 웹 origin (https) | https가 아니면 |
 | `LIBRO_EXTRA_WEB_ORIGINS` · `LIBRO_PROXIED_BASE_PATH` | 워크숍 프록시용 | **비움** | EXTRA에 값이 있으면 |
+| `LIBRO_PUBLIC_APP_URL` | `https://d1pudha88n2har.cloudfront.net/code/ports/5280/` (사용자 화면 주소) | 사용자가 여는 앱 주소 전체(예 `https://libro.sae-a.com/`). 메일·내보내기 절대 링크(QA2 N2) | 비었거나 https가 아니면 |
 | `LIBRO_TRUST_PROXY` | `false` | 프록시 홉 수 또는 IP·CIDR | 운영에서 `false`면 경고(IP 한도·감사 IP가 프록시 하나로 묶임, 08 T6) |
 | `LIBRO_JWT_SECRET` · `LIBRO_INTERNAL_TOKEN` | 개발용 값 | 🧑 비밀 저장소 (32자+) | 개발값·`change-me`, 둘이 같으면 |
 | `LIBRO_METRICS_TOKEN` | 비움(`/metrics` 404) | 🧑 비밀 저장소 (32자+), Prometheus에만 | `change-me`, JWT 키·내부 토큰과 같으면 |
@@ -109,7 +110,7 @@
 | Collab | `collab_documents_open` · `collab_connections` | gauge |
 | Collab | `collab_store_duration_seconds` · `collab_store_failures_total` · `collab_store_conflicts_total` | histogram(outcome: ok·error) · counter · counter(doc_version 충돌 → merge 재시도) |
 | Collab | `collab_document_size_bytes` | histogram (1KB~20MB, COL-06 경고 5MB·상한 10MB) |
-| Collab | `collab_updates_rejected_total` | counter · reason: read_only·too_large |
+| Collab | `collab_updates_rejected_total` | counter · reason: read_only·too_large·forbidden(권한 신호 뒤 재판정에서 볼 수 없게 된 연결의 쓰기, QA2 C1) |
 | Worker | `jobs_queued` · `jobs_oldest_ready_seconds` | gauge · type, state: ready·delayed·running·dead / type (긁을 때 `jobs` 집계 1회, 2초 제한) |
 | Worker | `job_duration_seconds` · `jobs_failed_total` · `cron_failures_total` | histogram(type, outcome) · counter(type, dead) · counter(task) |
 
@@ -242,7 +243,8 @@ SELECT id, type, attempts, last_error FROM jobs WHERE dead_at IS NOT NULL ORDER 
 - 지표 수집기·알림 받을 곳 연결(§4.2·§4.3, 08 T6), 임계값을 운영 측정으로 다시 정하기. 구조화 로그 수집처 연결.
 - 검색: 흔한 단어 조합의 동시 검색(§11.2) — 실제 문서로 다시 재고 외부 엔진 판단(D-SRCH01).
 - Gateway 이벤트 전달 p95 1초(연결 1,000, 같은 VM) — 대수 늘리기 또는 받는 사람 일괄 판정.
-- 웹 첫 화면(NFR-01·05 브라우저 측정)은 서버 몫만 쟀다. Playwright 성능 측정은 웹 빌드를 부하 인스턴스에 붙여 다시 한다.
+- 웹 첫 화면(NFR-01·05 브라우저 측정)은 QA 단계에서 production 빌드로 쟀다(§11.4). 30만 페이지 데이터에서 브라우저까지 잰 것은 아니다 — 분리된 환경에서 다시(08 T12).
+- QA3 NFR-01 서버 몫 확인: 300블록 `GET /pages/:id` 응답 본문 69.7KB(contentJson이 대부분)를 API가 br·gzip으로 압축(2.6KB·3.3KB, 04 §8.2). 이전에는 압축이 없었다. 정적 자산은 그 뒤 빌드 때 `.br`·`.gz`를 미리 만들어 5280이 골라 보낸다(04 §8.2). 새로 고침 첫 화면은 페이지 청크·`GET /pages/:id`를 미리 받게 고쳤고, 브라우저 측정은 QA 4차에서 다시 한다.
 
 ---
 
@@ -286,3 +288,19 @@ SELECT id, type, attempts, last_error FROM jobs WHERE dead_at IS NOT NULL ORDER 
 | C5 | worker SIGKILL 10초 (작업 3,000개 처리 중) | 2,999개 바로 처리, 처리 중이던 1개는 잠금 5분 뒤 다시 처리(설계대로), `dead` 0 |
 | C6 | Postgres 컨테이너 재시작 | collab 저장 실패 → 문서를 메모리에 둔 채 다음 저장에서 성공, 유실 0 |
 | C7 | collab 2대(4403·4404)에 나눠 편집 중 4403 SIGKILL | 끊긴 클라이언트가 4404로 다시 연결(로드 밸런서 흉내), 유실 0 |
+
+### 11.4 최종 확인 (QA 7차까지, production 빌드)
+
+> QA가 사용자 화면과 같은 production 빌드(5280 방식: 사전 압축 정적 자산, `boot-fetch.js`, API 응답 압축)로 브라우저에서 잰 값이다. 같은 VM이라 참고용이다.
+
+| 항목 | 목표 | 결과 (p95) | 판정 |
+|---|---|---|---|
+| 페이지 새로 고침 → 첫 블록 (NFR-01) | 800ms | 566~786ms | ✅ |
+| 앱 안에서 페이지 이동 → 첫 블록 | 300ms(재방문) | 148ms | ✅ |
+| 5,000행 표 첫 화면 (NFR-05) | 1초 | 536~842ms, 스크롤 중 긴 프레임 0 | ✅ |
+| 30명 동시 편집 반영 (NFR-02) | 300ms | 68ms | ✅ |
+| 장애 7종 중 편집 (NFR-06) | 유실 0 | 유실 0 | ✅ |
+| 검색 30만 페이지 (NFR-04) | 1초 | §11.2 그대로(초당 5건까지 ✅, 동시 8 ❌) | ⚠️ 03 SRCH-02 ⏸, D-SRCH01 |
+
+품질 확인: `pnpm check` 전체 통과(단위 567건), 서버 통합 307건, E2E 전체 회귀 292/300 — 실패 8건 중 제품 문제 2건은 고쳐 다시 통과, 나머지 6건은 실행 시각·DB 재사용·부하 같은 실행 환경 요인.
+

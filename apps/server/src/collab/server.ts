@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { timingSafeEqual } from 'node:crypto';
-import { Hocuspocus, type Document, type Extension } from '@hocuspocus/server';
+import { Hocuspocus, type Connection, type Document, type Extension } from '@hocuspocus/server';
 import { Redis as RedisExtension } from '@hocuspocus/extension-redis';
 import {
   COLLAB_AUTH_FAILURE,
@@ -67,6 +67,11 @@ export interface CollabContext {
   role: PageRole;
   /** awareness에 강제로 넣는 표시 이름 */
   name?: string;
+  /**
+   * QA2 C1: 이 연결의 readOnly·역할을 마지막으로 정할 때 본 권한 신호 번호(워크스페이스별, permSeq).
+   * 이보다 새 신호가 왔으면 쓰기 메시지를 적용하기 전에 다시 판정한다
+   */
+  permSeq?: number;
 }
 
 export interface CollabServerOptions {
@@ -85,6 +90,36 @@ export interface CollabServerOptions {
 }
 
 const statusMessage = (m: CollabStatusMessage) => JSON.stringify(m);
+
+/**
+ * Hocuspocus 메시지에서 문서를 바꾸는 종류만 골라낸다 (QA2 C1). 형식: varString(주소) varUint(종류) [varUint(동기 단계)]
+ * 종류 0 Sync·4 SyncReply의 단계 1 = sync step2, 2 = update. 그 밖(step1·awareness·stateless·auth…)은 null
+ */
+export function writeKind(msg: Uint8Array): 'step2' | 'update' | null {
+  let pos = 0;
+  const varUint = () => {
+    let n = 0;
+    let mult = 1;
+    for (;;) {
+      if (pos >= msg.length) throw new Error('short');
+      const b = msg[pos++]!;
+      n += (b & 0x7f) * mult;
+      if (b < 0x80) return n;
+      mult *= 128;
+      if (mult > 2 ** 53) throw new Error('varint');
+    }
+  };
+  try {
+    const addressLength = varUint(); // `pos += varUint()`는 증가 전 pos를 읽으므로 나눠 쓴다
+    pos += addressLength; // 주소 문자열을 건너뛴다
+    const type = varUint();
+    if (type !== 0 && type !== 4) return null;
+    const step = varUint();
+    return step === 1 ? 'step2' : step === 2 ? 'update' : null;
+  } catch {
+    return null;
+  }
+}
 
 export function createCollabServer(o: CollabServerOptions) {
   const { config, connections, logger } = o;
@@ -148,6 +183,9 @@ export function createCollabServer(o: CollabServerOptions) {
 
   const editable = async (ctx: CollabContext) =>
     (await perms.can(ctx, 'page.edit', ctx.pageId)).allowed;
+  /** QA2 C1: 워크스페이스별 권한 신호(libro:collab:perm) 번호. 신호를 받을 때마다 +1 */
+  const permSeq = new Map<string, number>();
+  const seqOf = (ws: string) => permSeq.get(ws) ?? 0;
 
   const hocuspocus = new Hocuspocus<CollabContext>({
     name: `libro-collab-${process.pid}`,
@@ -163,6 +201,8 @@ export function createCollabServer(o: CollabServerOptions) {
       if (!pageId || !t || t.pageId !== pageId) throw authError(COLLAB_AUTH_FAILURE.unauthorized);
       if (!(await sessions.isActive(t.sessionId)))
         throw authError(COLLAB_AUTH_FAILURE.unauthorized);
+      // QA2 C1: 판정 전에 신호 번호를 잡아 둔다 (판정 도중·연결 등록 전에 온 신호는 쓰기 전에 다시 판정)
+      const seq = seqOf(t.workspaceId);
       const read = await perms.can(t, 'page.read', pageId);
       // COL-03 재연결 때 권한을 잃었으면 forbidden → 클라이언트는 로컬 변경을 병합하지 않고 복사 안내
       if (!read.allowed) throw authError(COLLAB_AUTH_FAILURE.forbidden);
@@ -184,6 +224,7 @@ export function createCollabServer(o: CollabServerOptions) {
         pageId,
         role: read.role,
         name: who[0]?.name ?? '',
+        permSeq: seq,
       };
       connectionConfig.readOnly = !(await editable(ctx));
       return ctx;
@@ -293,18 +334,34 @@ export function createCollabServer(o: CollabServerOptions) {
         connection.sendStateless(
           statusMessage({ type: 'connected', role: context.role, readOnly: connection.readOnly }),
         );
+      // QA2 C1·C2: 인증 판정 뒤 문서에 등록되기 전에 온 권한 신호는 재평가가 이 연결을 못 봤다 → 지금 다시
+      if (context?.sessionId && (context.permSeq ?? 0) < seqOf(context.workspaceId))
+        void recheck(connection);
+    },
+
+    /**
+     * QA2 C1 (COL-03·COL-07): 문서를 바꾸는 메시지(sync step2·update)는 적용 전에 거른다.
+     * ① 마지막 판정 뒤 권한 신호가 왔으면 먼저 다시 판정한다(볼 수 없으면 버리고 4403)
+     * ② 읽기 전용 연결의 update는 버리고 4409로 끊는다. 읽기 전용의 step2는 Hocuspocus 4.10이 적용하지 않고
+     *    SyncStatus(false)만 돌려준다(MessageReceiver readSyncMessage) — 재연결 때마다 오는 정상 메시지라 끊지 않는다
+     */
+    async beforeHandleMessage({ connection, update, context }) {
+      const kind = writeKind(update);
+      if (!kind || !context?.sessionId) return;
+      if ((context.permSeq ?? 0) < seqOf(context.workspaceId)) {
+        await recheck(connection);
+        if (!connection.document.hasConnection(connection)) {
+          collabUpdatesRejected.inc({ reason: 'forbidden' });
+          throw closeError(COLLAB_CLOSE.forbidden, 'forbidden');
+        }
+      }
+      if (connection.readOnly && kind === 'update') rejectReadOnly(connection);
     },
 
     async beforeSync({ connection, type, payload, document }) {
       // 읽기 전용 연결이 업데이트를 보내면 로그를 남기고 끊는다 (COL-01). Hocuspocus는 적용하지 않는다
-      if (connection.readOnly && type === 2) {
-        logger.warn(
-          { pageId: connection.context?.pageId, userId: connection.context?.userId },
-          'collab: 읽기 전용 연결의 업데이트',
-        );
-        collabUpdatesRejected.inc({ reason: 'read_only' });
-        throw closeError(COLLAB_CLOSE.readOnlyViolation, 'read-only');
-      }
+      // (beforeHandleMessage가 먼저 거른다. 여기는 두 번째 방어선)
+      if (connection.readOnly && type === 2) rejectReadOnly(connection);
       // COL-06 10MB를 넘는 문서는 크기를 늘리는 업데이트를 거부한다 (적용 전에 크기를 재 본다)
       if (!connection.readOnly && (type === 1 || type === 2)) {
         const before = sizes.get(document.name) ?? 0;
@@ -319,10 +376,12 @@ export function createCollabServer(o: CollabServerOptions) {
           const after = Y.encodeStateAsUpdate(probe).byteLength;
           probe.destroy();
           if (after > LIMITS.docMaxBytes && after > before) {
-            connection.sendStateless(
-              statusMessage({ type: 'doc.too_large', bytes: after, limit: LIMITS.docMaxBytes }),
-            );
             collabUpdatesRejected.inc({ reason: 'too_large' });
+            closeConnection(connection, COLLAB_CLOSE.tooLarge, 'too-large', {
+              type: 'doc.too_large',
+              bytes: after,
+              limit: LIMITS.docMaxBytes,
+            });
             throw closeError(COLLAB_CLOSE.tooLarge, 'too-large');
           }
           sizes.set(document.name, after);
@@ -443,31 +502,83 @@ export function createCollabServer(o: CollabServerOptions) {
     );
   }
 
+  /**
+   * 연결을 코드와 함께 닫는다. Hocuspocus의 문서 단위 close는 클라이언트에 사유 문자열만 보내고 코드(4403 등)는
+   * 싣지 않아(provider는 1000으로 받는다) 웹이 종류를 알 수 없었다(QA2 C2). 상태 메시지를 먼저 보내고, 같은 소켓에
+   * 다른 문서가 없으면 소켓도 그 코드로 닫는다 (웹은 문서마다 소켓 하나)
+   */
+  function closeConnection(
+    conn: Connection,
+    code: number,
+    reason: string,
+    status?: CollabStatusMessage,
+  ) {
+    if (!conn.document.hasConnection(conn)) return;
+    if (status) conn.sendStateless(statusMessage(status));
+    conn.close({ code, reason });
+    let shared = false;
+    for (const doc of hocuspocus.documents.values())
+      for (const c of doc.getConnections()) if (c.socketId === conn.socketId) shared = true;
+    const sock = conn.webSocket as {
+      readyState: number;
+      close(code?: number, reason?: string): void;
+    };
+    if (!shared && sock.readyState === 1) sock.close(code, reason);
+  }
+
+  function rejectReadOnly(conn: Connection): never {
+    logger.warn(
+      { pageId: conn.context?.pageId, userId: conn.context?.userId },
+      'collab: 읽기 전용 연결의 업데이트',
+    );
+    collabUpdatesRejected.inc({ reason: 'read_only' });
+    closeConnection(conn, COLLAB_CLOSE.readOnlyViolation, 'read-only');
+    throw closeError(COLLAB_CLOSE.readOnlyViolation, 'read-only');
+  }
+
   // ── 권한 재평가 (COL-07, 5초 목표) ─────────────────────
+  const rechecks = new WeakMap<Connection, Promise<void>>();
+  /**
+   * 연결 하나의 권한을 다시 판정한다 (동시 호출은 하나로 묶고, 판정 도중 새 신호가 오면 한 번 더).
+   * 볼 수 없음 → forbidden 상태 메시지 + 4403 종료, edit 미만 → 읽기 전용 + perm 메시지
+   */
+  function recheck(conn: Connection): Promise<void> {
+    const running = rechecks.get(conn);
+    if (running) return running;
+    const p = (async () => {
+      const ctx = conn.context as CollabContext | undefined;
+      if (!ctx?.sessionId) return;
+      do {
+        const seq = seqOf(ctx.workspaceId);
+        const read = await perms.can(ctx, 'page.read', ctx.pageId);
+        if (!read.allowed) {
+          closeConnection(conn, COLLAB_CLOSE.forbidden, 'forbidden', { type: 'forbidden' });
+          return;
+        }
+        const canEdit = await editable(ctx);
+        ctx.permSeq = seq;
+        if (conn.readOnly === canEdit || ctx.role !== read.role) {
+          conn.readOnly = !canEdit;
+          ctx.role = read.role;
+          conn.sendStateless(statusMessage({ type: 'perm', role: read.role, readOnly: !canEdit }));
+        }
+      } while (conn.document.hasConnection(conn) && (ctx.permSeq ?? 0) < seqOf(ctx.workspaceId));
+    })()
+      .catch((err) => logger.error({ err }, 'collab: 권한 재평가 실패'))
+      .finally(() => rechecks.delete(conn));
+    rechecks.set(conn, p);
+    return p;
+  }
+
   async function reevaluate(filter: (ctx: CollabContext) => boolean) {
-    for (const doc of hocuspocus.documents.values()) {
+    const targets: Connection[] = [];
+    for (const doc of hocuspocus.documents.values())
       for (const conn of doc.getConnections()) {
         const ctx = conn.context as CollabContext | undefined;
-        if (!ctx || !filter(ctx)) continue;
-        try {
-          const read = await perms.can(ctx, 'page.read', ctx.pageId);
-          if (!read.allowed) {
-            conn.close({ code: COLLAB_CLOSE.forbidden, reason: 'forbidden' });
-            continue;
-          }
-          const canEdit = await editable(ctx);
-          if (conn.readOnly === canEdit || ctx.role !== read.role) {
-            conn.readOnly = !canEdit;
-            ctx.role = read.role;
-            conn.sendStateless(
-              statusMessage({ type: 'perm', role: read.role, readOnly: !canEdit }),
-            );
-          }
-        } catch (err) {
-          logger.error({ err }, 'collab: 권한 재평가 실패');
-        }
+        if (ctx && filter(ctx)) targets.push(conn);
       }
-    }
+    // 연결마다 순서대로 기다리지 않는다 (연결이 많아도 5초 안에)
+    await Promise.all(targets.map((c) => recheck(c)));
   }
 
   const subscriber = new Redis(config.LIBRO_REDIS_URL, { maxRetriesPerRequest: null });
@@ -485,6 +596,8 @@ export function createCollabServer(o: CollabServerOptions) {
         scope?: string;
       };
       if (channel !== COLLAB_PERM_CHANNEL) return;
+      // QA2 C1: 이 신호보다 먼저 판정한 연결은 쓰기 메시지 전에 다시 판정한다
+      permSeq.set(msg.workspaceId, seqOf(msg.workspaceId) + 1);
       const pages = msg.pageIds ? new Set(msg.pageIds) : null;
       const users = msg.userIds ? new Set(msg.userIds) : null;
       void reevaluate(
@@ -504,7 +617,7 @@ export function createCollabServer(o: CollabServerOptions) {
       for (const doc of hocuspocus.documents.values())
         for (const conn of doc.getConnections())
           if ((conn.context as CollabContext | undefined)?.sessionId === msg.sessionId)
-            conn.close({ code: COLLAB_CLOSE.unauthorized, reason: 'session revoked' });
+            closeConnection(conn, COLLAB_CLOSE.unauthorized, 'session revoked');
     } catch {
       /* 무시 */
     }
@@ -656,7 +769,7 @@ export function createCollabServer(o: CollabServerOptions) {
         for (const conn of doc.getConnections()) {
           const ctx = conn.context as CollabContext | undefined;
           if (ctx?.sessionId && !(await sessions.isActive(ctx.sessionId).catch(() => true)))
-            conn.close({ code: COLLAB_CLOSE.unauthorized, reason: 'session expired' });
+            closeConnection(conn, COLLAB_CLOSE.unauthorized, 'session expired');
         }
     })();
   }, o.sessionCheckMs ?? 60_000);

@@ -6,6 +6,7 @@ import {
   DesktopBadgeArgs,
   DesktopListenArgs,
   DesktopOpenWindowArgs,
+  DesktopSetLanguageArgs,
   DesktopShowNotificationArgs,
   desktopDeepLinkUrl,
   desktopPagePath,
@@ -86,5 +87,17 @@ describe('DESK 브리지 인자 검증', () => {
     expect(DesktopListenArgs.safeParse({ event: 'x', active: true }).success).toBe(false);
     const names = Object.values(DESKTOP_IPC);
     expect(new Set(names).size).toBe(names.length);
+  });
+  it('UX-02 setLanguage는 ko·en만, 다른 값·키는 거부', () => {
+    expect(DesktopSetLanguageArgs.safeParse({ language: 'ko' }).success).toBe(true);
+    expect(DesktopSetLanguageArgs.safeParse({ language: 'en' }).success).toBe(true);
+    for (const bad of [
+      { language: 'ja' },
+      { language: 'EN' },
+      { language: null },
+      {},
+      { language: 'ko', x: 1 },
+    ])
+      expect(DesktopSetLanguageArgs.safeParse(bad).success).toBe(false);
   });
 });

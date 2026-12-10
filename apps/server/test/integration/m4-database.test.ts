@@ -888,7 +888,7 @@ describe('DB-08 CSV', () => {
     ]);
   });
 
-  it('DB-08 1만 행이 넘으면 worker 작업 + job.completed', async () => {
+  it('DB-08 1만 행이 넘으면 worker 작업(202) + job.completed + 완료 알림(job_done csv_import)', async () => {
     const lines = ['이름,번호', ...Array.from({ length: 10_001 }, (_, i) => `행 ${i},${i}`)].join(
       '\n',
     );
@@ -900,7 +900,8 @@ describe('DB-08 CSV', () => {
       titleIndex: 0,
       columns: [{ index: 1, name: '번호', type: 'number' }],
     });
-    expect(imp.status).toBe(201);
+    // QA3: 작업으로 넘기면 202 (바로 끝나면 201)
+    expect(imp.status).toBe(202);
     expect(imp.body.mode).toBe('job');
     const rt = await connectRt(h, choi);
     await worker.runner.runBatch(5);
@@ -908,9 +909,25 @@ describe('DB-08 CSV', () => {
       (f) => f.t === 'ev' && f.type === 'job.completed' && f.data.jobId === imp.body.jobId,
       60_000,
     );
-    rt.close();
     console.log(`DB-08 csv import 10001 rows: ${Date.now() - t0}ms`);
     expect(ev.data.result).toMatchObject({ mode: 'done', rows: 10_001 });
+    // QA3 DB-08 완료 알림: 본인 job_done(csv_import), 페이지 = 만든 DB, 이벤트로도 받는다
+    const noti = await rt.waitFor(
+      (f) =>
+        f.t === 'ev' &&
+        f.type === 'notification.created' &&
+        f.data.notification.data.jobId === imp.body.jobId,
+    );
+    expect(noti.data.notification).toMatchObject({
+      type: 'job_done',
+      pageId: ev.data.result.databaseId,
+      data: { jobKind: 'csv_import', jobStatus: 'done' },
+    });
+    rt.close();
+    const list = await choi.api('GET', '/notifications');
+    expect(
+      list.body.items.filter((n: { data: { jobId?: string } }) => n.data.jobId === imp.body.jobId),
+    ).toHaveLength(1);
   }, 180_000);
 });
 

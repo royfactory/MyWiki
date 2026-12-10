@@ -41,13 +41,15 @@ export async function purgeTrashRoot(
        AND NOT EXISTS (SELECT 1 FROM version_attachments va JOIN page_versions v ON v.id = va.version_id
                         WHERE va.file_id = f.id AND NOT (v.page_id = ANY(${uuidArray(pageIds)})))`);
   const { rows: info } = await deps.db.execute<{ title: string }>(
-    sql`SELECT title FROM pages WHERE id = ${rootId}`,
+    sql`SELECT title FROM pages WHERE workspace_id = ${ws} AND id = ${rootId}`,
   );
   const holders = await fullHolders(deps.db, deps.perms, ws, rootId, { ignoreTrash: true });
   if (actorId && !holders.includes(actorId)) holders.push(actorId);
   const { events } = await deps.publisher.run(async (tx, ev) => {
     if (files.length)
-      await tx.execute(sql`DELETE FROM files WHERE id = ANY(${uuidArray(files.map((f) => f.id))})`);
+      await tx.execute(
+        sql`DELETE FROM files WHERE workspace_id = ${ws} AND id = ANY(${uuidArray(files.map((f) => f.id))})`,
+      );
     await tx.execute(sql`DELETE FROM pages WHERE workspace_id = ${ws} AND id = ${rootId}`);
     ev.emit(
       ws,

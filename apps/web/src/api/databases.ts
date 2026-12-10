@@ -101,6 +101,10 @@ export function rowsKey(
   return qk.dbRows(dbId, view.id, `${view.type}:${configKey(cfg)}`, groupKey);
 }
 
+/** NFR-05 첫 쪽은 화면에 보이는 만큼(약 20줄 + 여유)만 받아 먼저 그리고, 이어지는 쪽은 100개씩 */
+export const ROWS_FIRST_PAGE = 50;
+export const ROWS_PAGE = 100;
+
 /**
  * 보기 행 (DB-03 표·DB-05 그룹). overrides = 편집 미만 권한자의 임시 설정(저장 안 됨).
  * groupKey를 주면 그 그룹(보드 열)만. undefined면 전체
@@ -127,7 +131,7 @@ export function useRows(
         {
           viewId: view!.id,
           cursor: pageParam,
-          limit: opts.limit ?? 100,
+          limit: opts.limit ?? (pageParam ? ROWS_PAGE : ROWS_FIRST_PAGE),
           // 화면이 보는 설정 그대로 보낸다: 방금 바꾼 보기 설정의 저장(PATCH)이 끝나기 전에 조회해도
           // 키(설정 지문)와 결과가 어긋나지 않게 (편집 미만의 임시 설정도 같은 길)
           overrides: { ...view!.config, ...(opts.overrides ?? {}) },
@@ -145,7 +149,16 @@ export function useRows(
 const firstPageFn =
   (dbId: string, viewId: string) =>
   ({ pageParam, signal }: { pageParam: string | null; signal: AbortSignal }) =>
-    queryRows(dbId, { viewId, cursor: pageParam, limit: 100, withSummary: !pageParam }, signal);
+    queryRows(
+      dbId,
+      {
+        viewId,
+        cursor: pageParam,
+        limit: pageParam ? ROWS_PAGE : ROWS_FIRST_PAGE,
+        withSummary: !pageParam,
+      },
+      signal,
+    );
 
 // 첫 화면 대기 줄이기: DB 페이지로 알려진 id면 GET /pages와 동시에 DB·첫 보기 행을 받아 둔다
 const KNOWN_KEY = 'libro.db.known';
@@ -632,5 +645,68 @@ export function patchPropertyLocal(qc: QueryClient, dbId: string, prop: DbProper
             : [...db.properties, prop],
         }
       : db,
+  );
+}
+
+const PERSON_TYPES = new Set(['person', 'created_by', 'updated_by']);
+
+/**
+ * DB-06 새 행(템플릿 `$me`·처음 값·다른 사람이 만든 행)의 사람 값 이름을 채운다. 행 만들기 응답·db.row_created에는
+ * users가 없다 → 아는 사람(나 등)은 바로 넣고, 모르는 사람이 남으면 행 조회(users 포함)로 받는다.
+ * 옆 패널(RowProperties)·표 모두 collectUsers로 읽으므로 qk.dbRowUsers에 넣는다. 같은 행을 두 번 받아도 같다
+ */
+export function ensureRowUsers(
+  qc: QueryClient,
+  dbId: string,
+  rows: RowDto[],
+  known: UserRef[] = [],
+): void {
+  const db = qc.getQueryData<DatabaseDto>(qk.database(dbId));
+  if (!db) return;
+  const personProps = db.properties.filter((p) => PERSON_TYPES.has(p.type)).map((p) => p.id);
+  if (!personProps.length) return;
+  const have = collectUsers(qc, dbId);
+  const extra = new Map(known.map((u) => [u.id, u]));
+  for (const row of rows.slice(0, 20)) {
+    const ids = personProps.flatMap((pid) => {
+      const v = row.values[pid];
+      return Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === 'string')
+        : typeof v === 'string' && v
+          ? [v]
+          : [];
+    });
+    const seeded: Record<string, UserRef> = {};
+    let missing = false;
+    for (const id of ids) {
+      if (have[id]) continue;
+      const u = extra.get(id);
+      if (u) seeded[id] = u;
+      else missing = true;
+    }
+    if (Object.keys(seeded).length) addRowUsers(qc, dbId, row.id, seeded);
+    if (missing)
+      void fetchRow(dbId, row.id)
+        .then((r) => addRowUsers(qc, dbId, row.id, r.users))
+        .catch(() => {});
+  }
+}
+
+/** 사람 이름을 행 조회 캐시와 보기 캐시(첫 쪽 users)에 더한다 → 옆 패널·표가 다시 그린다 */
+function addRowUsers(qc: QueryClient, dbId: string, rowId: string, users: Record<string, UserRef>) {
+  qc.setQueryData<Record<string, UserRef>>(qk.dbRowUsers(dbId, rowId), (old) => ({
+    ...old,
+    ...users,
+  }));
+  qc.setQueriesData<RowsData>(rowsFilter(dbId), (d) =>
+    d?.pages.length
+      ? {
+          ...d,
+          pages: [
+            { ...d.pages[0]!, users: { ...d.pages[0]!.users, ...users } },
+            ...d.pages.slice(1),
+          ],
+        }
+      : d,
   );
 }

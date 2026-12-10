@@ -13,6 +13,7 @@ import type { Config } from '../config.js';
 import { redactUrl } from '../common/infra/logger.js';
 import { runWithRequestContext, type RequestContext } from '../common/infra/request-context.js';
 import { lifecycle } from '../common/infra/lifecycle.js';
+import { installCompression } from '../common/infra/compress.js';
 import { resolveBasePrefix, rewriteUrl, stripBasePath } from '../common/infra/base-path.js';
 import { createStorage } from '../common/infra/providers.js';
 import { configureResponseValidation } from '../common/validation/respond.js';
@@ -87,6 +88,8 @@ export async function createApiApp({ config, connections, version, logger }: Rol
     if (lifecycle.draining) reply.header('connection', 'close');
     done(null, payload);
   });
+  // QA3 NFR-01 JSON 응답 압축 (br·gzip, 1KB 이상, 인증 경로 제외)
+  installCompression(fastify);
   // AUTH-04 PUT /me/avatar: 이미지 바이트 그대로 (5MB)
   // DB-08 CSV 가져오기: 본문 = CSV 바이트 (50MB)
   fastify.addContentTypeParser(

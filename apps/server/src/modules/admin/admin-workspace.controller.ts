@@ -32,7 +32,7 @@ import { audit } from '../../common/audit.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS, DB, SIGNER, STORAGE } from '../../common/infra/tokens.js';
-import { rateLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite } from '../../common/rate-limit/rate-limit.js';
 import type { UrlSigner } from '../../common/security/url-signer.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
@@ -84,7 +84,7 @@ export class AdminWorkspaceController {
     @CurrentActor() a: Actor,
     @Body(new ZodPipe(UpdateAdminWorkspaceBody)) body: UpdateAdminWorkspaceBody,
   ): Promise<AdminWorkspaceDto> {
-    await rateLimit(this.conn.redis, 'admin-write', a.userId, 120, 60);
+    await limitWrite(this.conn.redis, 'admin-write', a.userId);
     const ws = a.workspaceId;
     await this.db.transaction(async (tx) => {
       const { rows } = await tx.execute<{ name: string; settings: Record<string, unknown> | null }>(
@@ -130,7 +130,7 @@ export class AdminWorkspaceController {
   @Perm('workspace.manage')
   @Put('admin/workspace/logo')
   async putLogo(@CurrentActor() a: Actor, @Body() body: unknown): Promise<AdminWorkspaceDto> {
-    await rateLimit(this.conn.redis, 'logo', a.userId, 10, 3600);
+    await limitWrite(this.conn.redis, 'logo', a.userId);
     if (!Buffer.isBuffer(body) || body.length === 0) throw new DomainError('FILE_TYPE_NOT_ALLOWED');
     const type = await fileTypeFromBuffer(body);
     if (!type || !(AVATAR_MIME_TYPES as readonly string[]).includes(type.mime))

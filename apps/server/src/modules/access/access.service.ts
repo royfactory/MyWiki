@@ -12,6 +12,7 @@ import {
   type InheritPreviewResponse,
   type PageAccessResponse,
   type PageRole,
+  PROVISIONAL,
 } from '@libro/shared';
 import { sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
@@ -317,10 +318,10 @@ export class AccessService {
       a,
       p,
       'page.grant_changed',
-      { grantId, from: g.role, to: role },
+      { grantId, subjectType: g.subject_type, subjectId: g.subject_id, from: g.role, to: role },
       async (tx) => {
         await tx.execute(
-          sql`UPDATE page_grants SET role = ${role}, copied_from_inherit = false WHERE id = ${grantId}`,
+          sql`UPDATE page_grants SET role = ${role}, copied_from_inherit = false WHERE workspace_id = ${a.workspaceId} AND id = ${grantId}`,
         );
       },
     );
@@ -335,7 +336,9 @@ export class AccessService {
       'page.grant_removed',
       { grantId, subjectType: g.subject_type, subjectId: g.subject_id, role: g.role },
       async (tx) => {
-        await tx.execute(sql`DELETE FROM page_grants WHERE id = ${grantId}`);
+        await tx.execute(
+          sql`DELETE FROM page_grants WHERE workspace_id = ${a.workspaceId} AND id = ${grantId}`,
+        );
       },
     );
   }
@@ -447,7 +450,7 @@ export class AccessService {
       `rl:access-req:${a.userId}:${pageId}`,
       '1',
       'EX',
-      24 * 3600,
+      PROVISIONAL.accessRequestRepeatHours * 3600, // D-PERM05
       'NX',
     );
     if (first !== 'OK') return;
@@ -510,7 +513,7 @@ export class AccessService {
         decided_at: Date | string;
       }>(sql`
         UPDATE access_requests SET status = ${role ? 'approved' : 'denied'}, decided_by = ${a.userId}, decided_role = ${role}, decided_at = now()
-         WHERE id = ${id} RETURNING id, page_id, status, decided_role, decided_at`);
+         WHERE workspace_id = ${ws} AND id = ${id} RETURNING id, page_id, status, decided_role, decided_at`);
       if (role)
         ev.emit(
           ws,

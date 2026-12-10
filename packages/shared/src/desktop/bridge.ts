@@ -105,6 +105,19 @@ export function parseDesktopDeepLink(raw: unknown): DesktopDeepLink | null {
   return r.success ? r.data : null;
 }
 
+// ── UX-02 셸 언어 ─────────────────────────────────────────
+
+/** 셸 메뉴·대화상자 언어. 웹 화면 언어(프로필 me.locale, 자동이면 해석한 결과)와 같은 목록 */
+export const DesktopLanguage = z.enum(['ko', 'en']);
+export type DesktopLanguage = z.infer<typeof DesktopLanguage>;
+
+/**
+ * setLanguage 인자. 웹이 앱을 시작할 때(언어를 바꾸면 웹이 다시 불러오므로 그때도) 지금 화면 언어를 보낸다.
+ * 셸은 메뉴를 다시 그리고 기기에 저장해 다음 실행부터 그 언어로 시작한다. 받기 전에는 OS 언어
+ */
+export const DesktopSetLanguageArgs = z.object({ language: DesktopLanguage }).strict();
+export type DesktopSetLanguageArgs = z.infer<typeof DesktopSetLanguageArgs>;
+
 // ── 브리지 ───────────────────────────────────────────────
 
 export const DesktopPlatform = z.enum(['darwin', 'win32', 'linux']);
@@ -132,6 +145,8 @@ export interface LibroDesktopBridge {
   showNotification(args: DesktopShowNotificationInput): Promise<void>;
   /** 독(macOS)·작업 표시줄(Windows) 뱃지 (DESK-02) */
   setBadge(args: DesktopBadgeArgs): Promise<void>;
+  /** UX-02 셸 메뉴·대화상자 언어. 이 함수가 없는 이전 셸이면 웹은 부르지 않는다(OS 언어 유지) */
+  setLanguage?(args: DesktopSetLanguageArgs): Promise<void>;
   /** 페이지를 새 창에서 연다 (DESK-03, Ctrl/Cmd+Enter·메뉴) */
   openWindow(args: DesktopOpenWindowInput): Promise<void>;
   /**

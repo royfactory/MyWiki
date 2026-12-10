@@ -31,7 +31,7 @@ export function fileProcessHandler(deps: {
       size: string;
       status: string;
     }>(
-      sql`SELECT id, workspace_id, uploader_id, storage_key, mime, size, status FROM files WHERE id = ${fileId}`,
+      sql`SELECT id, workspace_id, uploader_id, storage_key, mime, size, status FROM files WHERE workspace_id = ${job.workspaceId} AND id = ${fileId}`,
     );
     const f = rows[0];
     if (!f || f.status !== 'pending') return;
@@ -73,7 +73,9 @@ export function fileProcessHandler(deps: {
             detected === 'image/jpeg' ? 'jpeg' : detected === 'image/png' ? 'png' : 'webp';
           const stripped = await img.clone().toFormat(fmt).toBuffer();
           await deps.storage.put(f.storage_key, stripped, detected);
-          await deps.db.execute(sql`UPDATE files SET size = ${stripped.length} WHERE id = ${f.id}`);
+          await deps.db.execute(
+            sql`UPDATE files SET size = ${stripped.length} WHERE workspace_id = ${f.workspace_id} AND id = ${f.id}`,
+          );
         }
         const meta = await sharp(buf, { animated: false }).rotate().metadata();
         const rotated = (meta.orientation ?? 1) >= 5;
@@ -97,7 +99,7 @@ export function fileProcessHandler(deps: {
     const { rows: done } = await deps.db.execute<{ id: string }>(sql`
       UPDATE files SET status = ${status}, detected_mime = ${detected}, width = ${width}, height = ${height},
              thumb_keys = ${Object.keys(thumbs).length ? JSON.stringify(thumbs) : null}::jsonb
-       WHERE id = ${f.id} AND status = 'pending' RETURNING id`);
+       WHERE workspace_id = ${f.workspace_id} AND id = ${f.id} AND status = 'pending' RETURNING id`);
     if (done.length && f.uploader_id)
       await deps.publisher.run(async (_tx, ev) => {
         ev.emit(

@@ -92,15 +92,17 @@ describe('RT 이벤트 WS 클라이언트', () => {
     client.stop();
   });
 
-  it('RT-03 seq에 구멍이 있거나 resync_required면 다시 불러온다', async () => {
-    const { client, handlers, last } = setup();
+  it('RT-03 NOTI-01 걸러져 건너뛴 seq(구멍)는 정상: 이벤트를 반영하고, resync_required만 다시 불러온다', async () => {
+    const { client, events, handlers, last } = setup();
     client.start(100);
     await flush();
     last().open();
     last().frame(ev(105));
-    expect(handlers.onResync).toHaveBeenCalledTimes(1);
+    expect(handlers.onResync).not.toHaveBeenCalled();
+    expect(events).toEqual([105]);
+    expect(client.lastSeq).toBe(105);
     last().frame({ t: 'resync_required', seq: 900 });
-    expect(handlers.onResync).toHaveBeenCalledTimes(2);
+    expect(handlers.onResync).toHaveBeenCalledTimes(1);
     expect(client.lastSeq).toBe(900);
     client.stop();
   });
@@ -164,5 +166,41 @@ describe('RT 이벤트 WS 클라이언트', () => {
     client.stop();
     await flush();
     expect(FakeSocket.all).toHaveLength(0);
+  });
+
+  it('RT-05 COL-03 브라우저 offline이면 heartbeat를 기다리지 않고 바로 "연결 중…", online이면 바로 다시 연결', async () => {
+    const { client, last } = setup();
+    client.start(100);
+    await flush();
+    last().open();
+    last().frame({ t: 'ready', seq: 100 });
+    last().frame(ev(101));
+    // 오래 끊겨 백오프가 커진 상태를 흉내: 여러 번 실패
+    window.dispatchEvent(new Event('offline'));
+    expect(useRealtime.getState()).toMatchObject({ status: 'reconnecting', banner: true });
+    expect(FakeSocket.all[0]!.readyState).toBe(3);
+    // 오프라인 동안 다시 시도해도 실패(티켓 요청 실패는 setup이 흉내 내지 않으므로 소켓을 끊는다)
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(30_000);
+      last().drop();
+    }
+    const before = FakeSocket.all.length;
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    // 백오프 대기 없이 바로 새 소켓, 커서 이후부터
+    expect(FakeSocket.all.length).toBe(before + 1);
+    expect(last().url).toContain('cursor=101');
+    last().open();
+    last().frame({ t: 'ready', seq: 101 });
+    expect(useRealtime.getState()).toMatchObject({ status: 'open', banner: false });
+    // online 뒤 다시 끊기면 백오프는 처음(1s)부터
+    last().drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeSocket.all.length).toBe(before + 2);
+    client.stop();
+    // stop 뒤 네트워크 이벤트는 무시
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    expect(FakeSocket.all.length).toBe(before + 2);
   });
 });

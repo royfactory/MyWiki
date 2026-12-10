@@ -1,7 +1,18 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { API, BASE_URL, ORIGIN, PASSWORD, createPage, email, loginApi, loginUi, teamspaceByName, uniq } from '../support/api';
+import {
+  API,
+  BASE_URL,
+  ORIGIN,
+  PASSWORD,
+  createPage,
+  email,
+  loginApi,
+  loginUi,
+  teamspaceByName,
+  uniq,
+} from '../support/api';
 import { expect, psql, redisCli, resetLoginIpLimit, test } from '../support/fixtures';
 import { gif, png, s3Get, sharp } from '../support/images';
 import { openDoc, openRt, until } from '../support/realtime';
@@ -14,9 +25,13 @@ const loginRaw = (em: string, password: string, extra: Record<string, string> = 
     headers: { 'content-type': 'application/json', origin: ORIGIN, ...extra },
     body: JSON.stringify({ email: em, password }),
   });
-const cookieOf = (r: Response) => /libro_rt=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')?.[1] ?? null;
+const cookieOf = (r: Response) =>
+  /libro_rt=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')?.[1] ?? null;
 const refreshRaw = (rt: string) =>
-  fetch(`${API}/auth/refresh`, { method: 'POST', headers: { origin: ORIGIN, cookie: `libro_rt=${rt}` } });
+  fetch(`${API}/auth/refresh`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, cookie: `libro_rt=${rt}` },
+  });
 const emailKey = (e: string) => `rl:login-email:${createHash('sha256').update(e).digest('hex')}`;
 
 test.describe('AUTH-01 더미 계정 로그인', () => {
@@ -79,17 +94,26 @@ test.describe('AUTH-01 더미 계정 로그인', () => {
     // (1) 꺼진 상태: 별도 포트 4320에 api를 하나 더 띄워 확인하고 내린다
     const off = spawn(process.execPath, ['dist/main.js', '--role=api'], {
       cwd: serverDir,
-      env: { ...process.env, LIBRO_DEV_LOGIN: 'false', LIBRO_API_PORT: '4320', LIBRO_LOG_LEVEL: 'error' },
+      env: {
+        ...process.env,
+        LIBRO_DEV_LOGIN: 'false',
+        LIBRO_API_PORT: '4320',
+        LIBRO_LOG_LEVEL: 'error',
+      },
       stdio: 'ignore',
     });
     try {
-      await until(async () => {
-        try {
-          return (await fetch('http://127.0.0.1:4320/api/v1/healthz')).ok;
-        } catch {
-          return false;
-        }
-      }, 30_000, 'api 4320');
+      await until(
+        async () => {
+          try {
+            return (await fetch('http://127.0.0.1:4320/api/v1/healthz')).ok;
+          } catch {
+            return false;
+          }
+        },
+        30_000,
+        'api 4320',
+      );
       const r = await fetch('http://127.0.0.1:4320/api/v1/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: ORIGIN },
@@ -102,7 +126,12 @@ test.describe('AUTH-01 더미 계정 로그인', () => {
     // (2) 운영 + 켬 → 비정상 종료, 사유에 LIBRO_DEV_LOGIN
     const prod = spawn(process.execPath, ['dist/main.js', '--role=api'], {
       cwd: serverDir,
-      env: { ...process.env, NODE_ENV: 'production', LIBRO_DEV_LOGIN: 'true', LIBRO_API_PORT: '4321' },
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        LIBRO_DEV_LOGIN: 'true',
+        LIBRO_API_PORT: '4321',
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -123,9 +152,13 @@ test.describe('AUTH-01 더미 계정 로그인', () => {
     expect(out).toContain('LIBRO_DEV_LOGIN');
   });
 
-  test('AUTH-01 로그인 후 마지막으로 보던 페이지로, 기록이 없으면 홈으로 간다', async ({ page }) => {
+  test('AUTH-01 로그인 후 마지막으로 보던 페이지로, 기록이 없으면 홈으로 간다', async ({
+    page,
+  }) => {
     await loginUi(page, 'choi.jiwon');
-    await expect(page.getByRole('heading', { level: 1, name: /최지원님, 안녕하세요/ })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /최지원님, 안녕하세요/ }),
+    ).toBeVisible();
     const s = await loginApi('choi.jiwon');
     const ts = await teamspaceByName(s, '생산관리');
     const p = await createPage(s, { teamspaceId: ts.id }, `마지막 위치 ${uniq()}`);
@@ -191,9 +224,15 @@ test.describe('AUTH-03 세션', () => {
     await expect(page.getByRole('heading', { name: '로그인' })).toBeVisible();
   });
 
-  test('AUTH-03 설정 > 보안: 기기 목록, 개별 로그아웃, 다른 기기 모두 로그아웃', async ({ page }) => {
-    const other1 = await loginRaw(email('yoon.seoyeon'), PASSWORD, { 'user-agent': 'QA-Device-One' });
-    const other2 = await loginRaw(email('yoon.seoyeon'), PASSWORD, { 'user-agent': 'QA-Device-Two' });
+  test('AUTH-03 설정 > 보안: 기기 목록, 개별 로그아웃, 다른 기기 모두 로그아웃', async ({
+    page,
+  }) => {
+    const other1 = await loginRaw(email('yoon.seoyeon'), PASSWORD, {
+      'user-agent': 'QA-Device-One',
+    });
+    const other2 = await loginRaw(email('yoon.seoyeon'), PASSWORD, {
+      'user-agent': 'QA-Device-Two',
+    });
     const rt1 = cookieOf(other1)!;
     const rt2 = cookieOf(other2)!;
     await loginUi(page, 'yoon.seoyeon', 'settings');
@@ -228,7 +267,11 @@ test.describe('AUTH-03 세션', () => {
     expect((await ctl.call('DELETE', `/me/sessions/${mine.id}`)).status).toBe(204);
     await until(() => rt.closed !== null, 5_000, 'rt closed');
     expect(rt.closed!.code).toBe(4001);
-    await until(() => doc.closed !== null || (doc.provider as any).status !== 'connected', 5_000, 'collab closed');
+    await until(
+      () => doc.closed !== null || (doc.provider as any).status !== 'connected',
+      5_000,
+      'collab closed',
+    );
     const elapsed = Date.now() - t0;
     test.info().annotations.push({ type: 'metric', description: `revoke→disconnect ${elapsed}ms` });
     expect(elapsed).toBeLessThan(5_000);
@@ -241,25 +284,40 @@ test.describe('AUTH-03 세션', () => {
 });
 
 test.describe('AUTH-04 프로필', () => {
-  test('AUTH-04 이름·부서·직함·아바타·언어·시간대를 보고, 이름·부서·직함은 바꿀 수 없다', async ({ page }) => {
+  test('AUTH-04 이름·부서·직함·아바타·언어·시간대를 보고, 이름·부서·직함은 바꿀 수 없다', async ({
+    page,
+  }) => {
     const s = await loginApi('han.yuna');
     const before = (await s.call('GET', '/me')).body;
-    const bad = await s.call('PATCH', '/me', { name: '바뀐이름', department: '해킹', title: '사장' });
+    const bad = await s.call('PATCH', '/me', {
+      name: '바뀐이름',
+      department: '해킹',
+      title: '사장',
+    });
     expect(bad.status).toBe(400);
     const after = (await s.call('GET', '/me')).body;
-    expect([after.name, after.department, after.title]).toEqual([before.name, before.department, before.title]);
+    expect([after.name, after.department, after.title]).toEqual([
+      before.name,
+      before.department,
+      before.title,
+    ]);
 
     await loginUi(page, 'han.yuna', 'settings');
     const panel = page.getByRole('tabpanel', { name: '프로필' });
-    for (const v of ['한유나', 'IT', '선임', 'han.yuna@sae-a.test']) await expect(panel.getByRole('definition').filter({ hasText: v }).first()).toBeVisible();
+    for (const v of ['한유나', 'IT', '선임', 'han.yuna@sae-a.test'])
+      await expect(panel.getByRole('definition').filter({ hasText: v }).first()).toBeVisible();
     await expect(panel.getByRole('textbox')).toHaveCount(0); // 이름·부서·직함 입력란 없음
     await panel.getByRole('combobox', { name: '시간대' }).selectOption('Asia/Ho_Chi_Minh');
-    await expect.poll(async () => (await s.call('GET', '/me')).body.timezone).toBe('Asia/Ho_Chi_Minh');
+    await expect
+      .poll(async () => (await s.call('GET', '/me')).body.timezone)
+      .toBe('Asia/Ho_Chi_Minh');
     await panel.getByRole('combobox', { name: '언어' }).selectOption('en');
     await expect.poll(async () => (await s.call('GET', '/me')).body.locale).toBe('en');
     // 언어를 바꾸면 화면이 영어로 바뀐다(앱이 다시 불러올 수 있음)
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: /time ?zone/i })).toHaveValue('Asia/Ho_Chi_Minh');
+    await expect(page.getByRole('combobox', { name: /time ?zone/i })).toHaveValue(
+      'Asia/Ho_Chi_Minh',
+    );
     // 되돌리기
     await s.call('PATCH', '/me', { locale: 'ko', timezone: 'Asia/Seoul' });
     await s.dispose();
@@ -268,7 +326,11 @@ test.describe('AUTH-04 프로필', () => {
   test('AUTH-04 아바타: JPG/PNG/WebP 5MB 이하만, 정사각형 32/72/192px로 만든다', async () => {
     const s = await loginApi('choi.jiwon');
     const put = (buf: Buffer, type: string) =>
-      s.ctx.fetch(`${API}/me/avatar`, { method: 'PUT', headers: { authorization: `Bearer ${s.token}`, 'content-type': type }, data: buf });
+      s.ctx.fetch(`${API}/me/avatar`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${s.token}`, 'content-type': type },
+        data: buf,
+      });
     const ok = await put(await png(300, 180), 'image/png');
     expect(ok.status()).toBe(200);
     const me = await ok.json();
@@ -291,11 +353,14 @@ test.describe('AUTH-04 프로필', () => {
     expect((await put(await gif(), 'image/gif')).status()).toBeGreaterThanOrEqual(400);
     const big = Buffer.concat([await png(10, 10), Buffer.alloc(5 * 1024 * 1024 + 10)]);
     // 크기 한도는 api 자체(4300)에서 확인한다. 프록시 경유 응답 코드는 UX-08 테스트가 따로 본다(502로 바뀌는 문제)
-    const tooBig = await s.ctx.fetch(`http://127.0.0.1:${process.env.LIBRO_API_PORT ?? 4300}/api/v1/me/avatar`, {
-      method: 'PUT',
-      headers: { authorization: `Bearer ${s.token}`, 'content-type': 'image/png' },
-      data: big,
-    });
+    const tooBig = await s.ctx.fetch(
+      `http://127.0.0.1:${process.env.LIBRO_API_PORT ?? 4300}/api/v1/me/avatar`,
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${s.token}`, 'content-type': 'image/png' },
+        data: big,
+      },
+    );
     expect(tooBig.status()).toBe(413);
     await s.dispose();
   });

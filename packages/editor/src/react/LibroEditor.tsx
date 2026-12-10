@@ -213,7 +213,9 @@ export function LibroEditor({
                       ? 'a11y.movedDown'
                       : k === 'deleted'
                         ? 'a11y.deleted'
-                        : 'a11y.duplicated',
+                        : k === 'duplicated' || k === 'blockSelected'
+                          ? 'a11y.duplicated'
+                          : (`a11y.table.${k}` as const),
                 ),
           ),
       }),

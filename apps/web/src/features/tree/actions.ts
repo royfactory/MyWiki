@@ -125,13 +125,26 @@ export async function doMove(qc: QueryClient, req: MoveRequest) {
 }
 
 /** PAGE-01 새 페이지 (위치: 부모 아래 | 팀스페이스 최상위 | 개인 공간). 트리에 바로 넣고 펼친다 */
-/** QA B1: 방금 만든 페이지 → 열리면 제목에 포커스 (한 번만) */
-const justCreated = new Set<string>();
-export const consumeJustCreated = (id: string) => justCreated.delete(id);
+/**
+ * QA B1: 방금 만든 페이지 → 열리면 제목에 포커스. 화면이 한 번 더 마운트돼도(StrictMode 이중 초기화, 페이지 다시 받기)
+ * 놓치지 않게 만든 뒤 잠깐(JUST_CREATED_MS) 동안은 계속 참이다
+ */
+const JUST_CREATED_MS = 15_000;
+const justCreated = new Map<string, number>();
+export const markJustCreated = (id: string) => void justCreated.set(id, Date.now());
+export const consumeJustCreated = (id: string) => {
+  const at = justCreated.get(id);
+  if (at === undefined) return false;
+  if (Date.now() - at > JUST_CREATED_MS) {
+    justCreated.delete(id);
+    return false;
+  }
+  return true;
+};
 
 export async function newPage(qc: QueryClient, to: PageLocation): Promise<string> {
   const res = await createPage(to);
-  justCreated.add(res.page.id);
+  markJustCreated(res.page.id);
   upsertTreeItem(qc, res.treeItem);
   qc.setQueryData(qk.page(res.page.id), res.page);
   const store = useTreeStore.getState();

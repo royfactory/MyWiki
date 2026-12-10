@@ -54,7 +54,7 @@ import { CurrentActor, Perm } from '../../common/auth/decorators.js';
 import type { Actor } from '../../common/auth/context.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS } from '../../common/infra/tokens.js';
-import { rateLimit, WriteLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite, WriteLimit } from '../../common/rate-limit/rate-limit.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
 import { CsvService } from './csv.service.js';
@@ -85,7 +85,7 @@ export class DatabasesController {
   @Perm('member')
   @Post('csv-uploads')
   async upload(@CurrentActor() a: Actor, @Body() body: unknown): Promise<CsvPreviewResponse> {
-    await rateLimit(this.conn.redis, 'csv', a.userId, 20, 3600);
+    await limitWrite(this.conn.redis, 'csv', a.userId);
     return respond(CsvPreviewResponse, await this.csv.upload(a, body));
   }
 
@@ -94,9 +94,10 @@ export class DatabasesController {
   async importNew(
     @CurrentActor() a: Actor,
     @Body(new ZodPipe(CsvImportBody)) body: CsvImportBody,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<CsvImportResponse> {
-    await rateLimit(this.conn.redis, 'csv-import', a.userId, 20, 3600);
-    return respond(CsvImportResponse, await this.csv.importNew(a, body));
+    await limitWrite(this.conn.redis, 'csv-import', a.userId);
+    return csvStatus(reply, respond(CsvImportResponse, await this.csv.importNew(a, body)));
   }
 
   @Perm('db.edit', { page: 'params.id' })
@@ -105,9 +106,10 @@ export class DatabasesController {
     @CurrentActor() a: Actor,
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(CsvAppendBody)) body: CsvAppendBody,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<CsvImportResponse> {
-    await rateLimit(this.conn.redis, 'csv-import', a.userId, 20, 3600);
-    return respond(CsvImportResponse, await this.csv.append(a, id, body));
+    await limitWrite(this.conn.redis, 'csv-import', a.userId);
+    return csvStatus(reply, respond(CsvImportResponse, await this.csv.append(a, id, body)));
   }
 
   @Perm('page.export', { page: 'params.id' })
@@ -118,7 +120,7 @@ export class DatabasesController {
     @Query(new ZodPipe(CsvExportQuery)) q: z.output<typeof CsvExportQuery>,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<string> {
-    await rateLimit(this.conn.redis, 'csv-export', a.userId, 60, 3600);
+    await limitWrite(this.conn.redis, 'csv-export', a.userId);
     const r = await this.csv.exportCsv(a, id, q.viewId);
     reply.header('content-type', 'text/csv; charset=utf-8');
     reply.header(
@@ -304,7 +306,7 @@ export class DatabasesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(CreateRowBody)) body: CreateRowBody,
   ): Promise<RowMutationResponse> {
-    await rateLimit(this.conn.redis, 'db-row', a.userId, 300, 60);
+    await limitWrite(this.conn.redis, 'db-row', a.userId);
     return respond(RowMutationResponse, await this.dbs.createRow(a, id, body));
   }
 
@@ -385,4 +387,10 @@ export class DatabasesController {
   ): Promise<void> {
     await this.dbs.deleteTemplate(a, id, tid);
   }
+}
+
+/** QA3 DB-08: 바로 끝나면 201 {mode:'done'}, worker 작업으로 넘기면 202 {mode:'job'} (04 §9.2, IO 가져오기와 같다) */
+function csvStatus(reply: FastifyReply, r: CsvImportResponse): CsvImportResponse {
+  reply.status(r.mode === 'job' ? 202 : 201);
+  return r;
 }

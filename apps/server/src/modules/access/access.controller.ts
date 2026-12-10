@@ -30,7 +30,7 @@ import { CurrentActor, Perm } from '../../common/auth/decorators.js';
 import type { Actor } from '../../common/auth/context.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS } from '../../common/infra/tokens.js';
-import { rateLimit, WriteLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite, WriteLimit } from '../../common/rate-limit/rate-limit.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
 import { AccessService } from './access.service.js';
@@ -119,7 +119,7 @@ export class AccessController {
     @CurrentActor() a: Actor,
     @Body(new ZodPipe(CreateAccessRequestBody)) body: CreateAccessRequestBody,
   ): Promise<AccessRequestAccepted> {
-    await rateLimit(this.conn.redis, 'access-request', a.userId, 30, 3600);
+    await limitWrite(this.conn.redis, 'access-request', a.userId);
     await this.access.requestAccess(a, body.pageId.toLowerCase(), body.reason);
     return { accepted: true };
   }

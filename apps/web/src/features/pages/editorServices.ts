@@ -54,6 +54,7 @@ export function usePageRefInfo(pageId: string | null): PageRefInfo | undefined {
     ? {
         title: cached.title,
         emoji: cached.icon?.type === 'emoji' ? cached.icon.value : null,
+        iconFileId: cached.icon?.type === 'file' ? cached.icon.fileId : null,
         missing: false,
       }
     : undefined;

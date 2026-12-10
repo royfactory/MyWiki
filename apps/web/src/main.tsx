@@ -3,13 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { onSession } from './api/client';
 import { queryClient } from './api/queries';
 import { App } from './app/App';
+import { startFirstScreen } from './lib/firstScreen';
 import { clearLocalDocs } from './lib/localDocs';
 import { startThemeSync } from './lib/theme';
 import { startSession } from './stores/session';
 import './styles.css';
 
 startThemeSync();
-startSession();
+// NFR-01 /p/:id로 들어왔으면 편집기 청크와 페이지 데이터를 bootstrap과 동시에 받는다
+startFirstScreen(queryClient, startSession());
 // 로그아웃·세션 만료: 이 사용자의 캐시를 비운다
 onSession((s) => {
   if (s) return;

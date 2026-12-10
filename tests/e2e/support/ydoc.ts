@@ -1,7 +1,9 @@
 import * as Y from 'yjs';
 
 // 공동 편집 문서를 Node 클라이언트에서 직접 만든다(멘션·페이지 링크 등 서버 추출 확인용)
-export type Inline = string | { mention: { kind: 'user' | 'page' | 'date'; id?: string; date?: string; label?: string } };
+export type Inline =
+  | string
+  | { mention: { kind: 'user' | 'page' | 'date'; id?: string; date?: string; label?: string } };
 export type Block =
   | { type: 'paragraph' | 'heading'; level?: number; parts: Inline[] }
   | { type: 'pageRef'; pageId: string; kind?: 'link' | 'subpage' };
@@ -35,7 +37,8 @@ function el(b: Block): Y.XmlElement {
     if (typeof p === 'string') kids.push(new Y.XmlText(p));
     else {
       const m = new Y.XmlElement('mention');
-      for (const [k, v] of Object.entries(p.mention)) if (v !== undefined) m.setAttribute(k, v as string);
+      for (const [k, v] of Object.entries(p.mention))
+        if (v !== undefined) m.setAttribute(k, v as string);
       kids.push(m);
     }
   }
@@ -53,4 +56,7 @@ export function replaceBlocks(doc: Y.Doc, blocks: Block[]) {
     frag.insert(0, blocks.map(el));
   });
 }
-export const cdoc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+export const cdoc = (text: string) => ({
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+});

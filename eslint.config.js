@@ -6,6 +6,8 @@ export default [
   {
     // NestJS DI는 데코레이터 메타데이터가 필요하다
     files: ['apps/server/**/*.ts'],
-    languageOptions: { parserOptions: { emitDecoratorMetadata: true, experimentalDecorators: true } },
+    languageOptions: {
+      parserOptions: { emitDecoratorMetadata: true, experimentalDecorators: true },
+    },
   },
 ];

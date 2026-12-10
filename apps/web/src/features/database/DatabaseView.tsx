@@ -30,6 +30,7 @@ import { useViewOverrides, wireCellFocus } from './store';
 import { TableView } from './TableView';
 import { useDbActions } from './useDbActions';
 import { FilterChips, ViewTabs, ViewToolbarControls } from './ViewToolbar';
+import { PageIconGlyph } from '../pages/PageIconGlyph';
 
 // DB-01·03~05 데이터베이스 보기 (06 §5.6). 전체 페이지 DB(PageScreen 본문 자리)와 인라인 DB 블록(노드 뷰)이 같이 쓴다.
 // 서버 데이터는 TanStack Query, 실시간 db.* 이벤트는 realtime/handlers → api/databases 캐시 도우미
@@ -181,11 +182,11 @@ function DatabaseBody({
           to={`/p/${db.id}`}
           className="mb-1 inline-flex items-center gap-1.5 self-start rounded-sm px-1 text-ui-title font-semibold text-primary hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
-          {db.icon?.type === 'emoji' ? (
-            <span aria-hidden>{db.icon.value}</span>
-          ) : (
-            <Database size={16} aria-hidden className="text-secondary" />
-          )}
+          <PageIconGlyph
+            icon={db.icon}
+            size={18}
+            fallback={<Database size={16} aria-hidden className="text-secondary" />}
+          />
           {db.title || t('db.untitledDb')}
         </Link>
       )}

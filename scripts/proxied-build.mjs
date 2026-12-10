@@ -5,7 +5,7 @@
 // dist-proxied/는 사용자가 보는 화면이다. 빌드가 실패하면 이전 결과를 그대로 두도록 임시 폴더에 빌드한 뒤 바꾼다.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const env = { ...process.env };
@@ -56,6 +56,12 @@ run(
     // .env의 NODE_ENV=development(개발 서버용)를 이어받으면 React 개발 모드 번들이 된다 → 사용자 화면은 항상 production
     NODE_ENV: 'production',
   },
+);
+// 바꾸기 전에 글자 파일을 미리 압축해 둔다(.br·.gz) — 서빙은 serve-proxied.mjs가 Accept-Encoding으로 고른다
+const { precompress } = await import(pathToFileURL(`${web}scripts/precompress.mjs`).href);
+const pc = precompress(tmp);
+console.log(
+  `precompress: ${pc.count}개 ${(pc.raw / 1024).toFixed(0)}KB → br ${(pc.br / 1024).toFixed(0)}KB`,
 );
 const out = `${web}dist-proxied`;
 const old = `${web}dist-proxied.prev`;

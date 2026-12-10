@@ -32,6 +32,39 @@ export function liveQuote(editor: Editor | null, th: ThreadDto): string | null {
   return r ? editor.state.doc.textBetween(r.from, r.to, ' ').slice(0, 500) : null;
 }
 
+/**
+ * 편집기 문서가 바뀌면(원격 변경 포함) key()를 다시 계산해, 값이 달라졌을 때만 다시 그리게 하는 수 (QA4 P1).
+ * 문서가 바뀔 때마다 다시 그리면 댓글 작성 중(초안 카드)에도 패널 전체를 다시 그려 편집기 쪽 타이밍이 흔들렸다
+ */
+export function useEditorDerived(editor: Editor | null, key: () => string): number {
+  const [tick, setTick] = useState(0);
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  useEffect(() => {
+    if (!editor) return;
+    let last = keyRef.current();
+    let frame = 0;
+    const check = () => {
+      if (frame) return;
+      // 편집기 트랜잭션 도중에 React를 동기로 다시 그리지 않게 다음 프레임에
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (editor.isDestroyed) return;
+        const next = keyRef.current();
+        if (next === last) return;
+        last = next;
+        setTick((n) => n + 1);
+      });
+    };
+    editor.on('update', check);
+    return () => {
+      cancelAnimationFrame(frame);
+      editor.off('update', check);
+    };
+  }, [editor]);
+  return tick;
+}
+
 /** 새 카드로 포커스 (보낸 뒤, H5) */
 export function focusThread(id: string) {
   requestAnimationFrame(() =>
@@ -131,9 +164,19 @@ export function CommentsPanel({
 }) {
   const q = useThreads(page.id);
   const ui = useCommentsUi();
+  // 다른 사람이 원문을 지우면 인용·"원문이 삭제됨"·순서를 다시 계산한다 (여백 카드와 같다)
+  const version = useEditorDerived(editor, () =>
+    (q.data ?? [])
+      .filter((x) => x.kind === 'inline')
+      .map(
+        (x) =>
+          `${x.id}:${isDetached(editor, x) ? 1 : 0}:${liveQuote(editor, x) ?? ''}:${posOf(editor, x)}`,
+      )
+      .join('|'),
+  );
   const threads = useMemo(
     () => [...(q.data ?? [])].filter((x) => ui.showResolved || !x.resolvedAt).sort(byDoc(editor)),
-    [q.data, ui.showResolved, editor],
+    [q.data, ui.showResolved, editor, version],
   );
   useEffect(() => {
     if (!ui.activeThreadId) return;

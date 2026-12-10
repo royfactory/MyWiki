@@ -22,7 +22,7 @@ import { newPage } from './actions';
 import { newDatabase, openCsvImport } from '../database/actions';
 import { useTreeDnd } from './dnd';
 import { PageIcon, PageNodes, Tree, useDropHandlers } from './PageTree';
-import { TreeRow } from './TreeRow';
+import { pageLockLabels, TreeRow, treeItemName } from './TreeRow';
 
 function SectionTitle({
   id,
@@ -566,39 +566,44 @@ export function SharedSection() {
     <section aria-labelledby="sb-shared">
       <SectionTitle id="sb-shared">{t('shell.shared')}</SectionTitle>
       <Tree label={t('shell.shared')}>
-        {items.map((it) => (
-          <li
-            key={it.id}
-            role="treeitem"
-            aria-level={1}
-            aria-selected={currentId === it.id}
-            aria-label={it.title || t('page.untitled')}
-            tabIndex={-1}
-            data-key={it.id}
-            data-href={`/p/${it.id}`}
-            className="outline-none"
-          >
-            <TreeRow
-              level={1}
-              label={it.title || t('page.untitled')}
-              icon={
-                <PageIcon
-                  icon={it.icon}
-                  className={currentId === it.id ? 'text-on-brand' : undefined}
-                />
-              }
-              expandable={false}
-              expanded={false}
-              onToggle={() => {}}
-              onActivate={() => nav(`/p/${it.id}`)}
-              current={currentId === it.id}
-              dropKey={`shared:${it.id}`}
-              allowSiblings={false}
-              expandLabel={t('tree.expand')}
-              collapseLabel={t('tree.collapse')}
-            />
-          </li>
-        ))}
+        {items.map((it) => {
+          const lockLabel = pageLockLabels(it, t);
+          return (
+            <li
+              key={it.id}
+              role="treeitem"
+              aria-level={1}
+              aria-selected={currentId === it.id}
+              aria-label={treeItemName(it.title || t('page.untitled'), lockLabel)}
+              tabIndex={-1}
+              data-key={it.id}
+              data-href={`/p/${it.id}`}
+              className="outline-none"
+            >
+              <TreeRow
+                level={1}
+                label={it.title || t('page.untitled')}
+                icon={
+                  <PageIcon
+                    icon={it.icon}
+                    className={currentId === it.id ? 'text-on-brand' : undefined}
+                  />
+                }
+                expandable={false}
+                expanded={false}
+                onToggle={() => {}}
+                onActivate={() => nav(`/p/${it.id}`)}
+                current={currentId === it.id}
+                locked={!it.inherit || it.locked}
+                {...(lockLabel ? { lockLabel } : {})}
+                dropKey={`shared:${it.id}`}
+                allowSiblings={false}
+                expandLabel={t('tree.expand')}
+                collapseLabel={t('tree.collapse')}
+              />
+            </li>
+          );
+        })}
       </Tree>
     </section>
   );

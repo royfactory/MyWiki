@@ -17,7 +17,7 @@ import { iso } from '../../common/db/time.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import type { Connections } from '../../common/infra/connections.js';
 import { CONNECTIONS, DB } from '../../common/infra/tokens.js';
-import { rateLimit } from '../../common/rate-limit/rate-limit.js';
+import { limitWrite } from '../../common/rate-limit/rate-limit.js';
 import { respond } from '../../common/validation/respond.js';
 import { ZodPipe } from '../../common/validation/zod.pipe.js';
 import { UserRefs } from '../users/user-refs.js';
@@ -68,6 +68,7 @@ export class AuditLogsController {
   }
 
   private async rows(conds: SQL[], limit: number): Promise<Row[]> {
+    // tenant-scope: 조건(conds)은 where()가 만들고 첫 조건이 항상 l.workspace_id = 내 워크스페이스
     const { rows } = await this.db.execute<Row>(sql`
       SELECT l.id, l.actor_id, u.name AS actor_name, u.email AS actor_email, l.action, l.target_type, l.target_id,
              l.data, host(l.ip) AS ip, l.created_at,
@@ -127,7 +128,7 @@ export class AuditLogsController {
     @Query(new ZodPipe(AuditLogExportQuery)) q: z.output<typeof AuditLogExportQuery>,
     @Res() reply: FastifyReply,
   ): Promise<void> {
-    await rateLimit(this.conn.redis, 'audit-export', a.userId, 10, 3600);
+    await limitWrite(this.conn.redis, 'audit-export', a.userId);
     const rows = await this.rows(this.where(a, q), AUDIT_EXPORT_MAX);
     const header = [
       '시각(UTC)',

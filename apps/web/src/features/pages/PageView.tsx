@@ -39,8 +39,9 @@ import { NotFoundPage } from '../errors/NotFoundPage';
 import { CollabTitle } from './CollabTitle';
 import { usePageEditorServices } from './editorServices';
 import { PageCover, PageHeaderButtons, PageIconView, PageMeta } from './PageHeader';
+import { usePageFavicon } from './PageIconGlyph';
 import { PageTopBar } from './PageTopBar';
-import { saveStatus, useCollab } from './useCollab';
+import { saveStatus, useLostLocalCopy, useCollab } from './useCollab';
 import { isKnownDatabase, prefetchDatabase } from '../../api/databases';
 import { findTreeItem } from '../../api/tree-cache';
 import { DatabaseView } from '../database/DatabaseView';
@@ -69,9 +70,12 @@ export function PageView() {
 /** 404: 휴지통에 있고 복원할 수 있으면 휴지통 화면(배너 + 읽기 전용), 아니면 같은 404 (VER-04, PERM-06) */
 function TrashOrNotFound({ pageId }: { pageId: string }) {
   const r = useResolvedPage(pageId);
-  if (r.isPending) return <PageSkeleton />;
+  // COL-03 페이지 메타가 먼저 404가 돼 편집 화면이 내려가도, 이 기기의 저장 못 한 변경은 복사할 수 있게
+  const me = useSession((s) => s.me);
+  const localCopy = useLostLocalCopy(pageId, me?.id, true);
+  if (r.isPending || localCopy === undefined) return <PageSkeleton />;
   if (r.data?.state === 'trashed' && r.data.canRestore) return <TrashPageView pageId={pageId} />;
-  return <NotFoundPage canRequestAccess pageId={pageId} />;
+  return <NotFoundPage canRequestAccess pageId={pageId} localCopy={localCopy} />;
 }
 
 function PageSkeleton() {
@@ -121,6 +125,9 @@ export function PageScreen({ page, embedded = false }: { page: PageDto; embedded
   const [editor, setEditor] = useState<Editor | null>(null);
   const [empty, setEmpty] = useState(false);
   const editable = canEditPage(page) && !state.readOnly && !state.tooLarge;
+  // PAGE-01 QA B1: 방금 만든 빈 제목 페이지는 서버 동기화(약 1초) 전에도 로컬 Y.Doc으로 제목을 바로 편집한다.
+  // 서버 제목이 비어 있으니 연결 뒤 병합해도 결과가 같고, 그동안 친 글자도 잃지 않는다
+  const titleReady = ready || (freshPage && !page.title && !!handle);
   const focusBlockId = blockIdFromHash(loc.hash);
   const threads = useThreads(page.id).data;
   const commentsUi = useCommentsUi();
@@ -130,6 +137,7 @@ export function PageScreen({ page, embedded = false }: { page: PageDto; embedded
   const articleRef = useRef<HTMLElement>(null);
   const wideMargin = useWidth(articleRef) >= 1240;
   useDocumentTitle(page.title || t('page.untitled'), undefined, !embedded);
+  usePageFavicon(page.icon, !embedded);
   const isDb = page.kind === 'database';
   const titleId = embedded ? 'peek-page-title' : 'page-title';
 
@@ -261,9 +269,9 @@ export function PageScreen({ page, embedded = false }: { page: PageDto; embedded
             <PageIconView page={page} editable={canEditPage(page)} />
             <PageHeaderButtons page={page} editable={canEditPage(page)} />
             <CollabTitle
-              doc={ready ? (handle?.doc ?? null) : null}
+              doc={titleReady ? (handle?.doc ?? null) : null}
               fallback={page.title}
-              editable={editable && ready}
+              editable={editable && titleReady}
               autoFocus={freshPage}
               id={titleId}
               onEnter={() => focusBodyStart(editorRef.current)}

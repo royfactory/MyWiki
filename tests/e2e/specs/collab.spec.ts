@@ -1,3 +1,4 @@
+import type { Browser, Page } from '@playwright/test';
 import { createPage, loginApi, loginUi, teamspaceByName, uniq, type Session } from '../support/api';
 import { body, stored, textOf } from '../support/editor';
 import { expect, test } from '../support/fixtures';
@@ -19,20 +20,23 @@ test.afterAll(async () => {
 });
 
 /** 본문 글자(원격 커서 이름표 aria-hidden 제외) */
-const docText = (page: import('@playwright/test').Page) =>
+const docText = (page: Page) =>
   body(page).evaluate((el) => {
     const c = el.cloneNode(true) as HTMLElement;
     c.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
-    return Array.from(c.querySelectorAll('p, h1, h2, h3, li')).map((n) => n.textContent ?? '').join('\n').trim();
+    return Array.from(c.querySelectorAll('p, h1, h2, h3, li'))
+      .map((n) => n.textContent ?? '')
+      .join('\n')
+      .trim();
   });
-const titleText = (page: import('@playwright/test').Page) =>
+const titleText = (page: Page) =>
   page.getByRole('textbox', { name: '페이지 제목' }).evaluate((el) => {
     const c = el.cloneNode(true) as HTMLElement;
     c.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
     return (c.textContent ?? '').trim();
   });
 
-async function twoEditors(browser: import('@playwright/test').Browser, pageId: string) {
+async function twoEditors(browser: Browser, pageId: string) {
   const mk = async (handle: string) => {
     const ctx = await browser.newContext({ timezoneId: 'Asia/Seoul', locale: 'ko-KR' });
     const page = await ctx.newPage();
@@ -45,7 +49,9 @@ async function twoEditors(browser: import('@playwright/test').Browser, pageId: s
 }
 
 test.describe('COL-01 동시 편집', () => {
-  test('COL-01 두 브라우저가 같은 블록을 동시에 고치면 같은 결과로 수렴한다', async ({ browser }) => {
+  test('COL-01 두 브라우저가 같은 블록을 동시에 고치면 같은 결과로 수렴한다', async ({
+    browser,
+  }) => {
     const p = await createPage(park, { teamspaceId: ts.id }, `동시편집 ${uniq()}`);
     const [a, b] = await twoEditors(browser, p.id);
     await body(a.page).click();
@@ -54,11 +60,20 @@ test.describe('COL-01 동시 편집', () => {
     // 같은 문단 끝에 동시에 입력
     await body(b.page).locator('p').first().click();
     await b.page.keyboard.press('End');
-    await Promise.all([a.page.keyboard.type('[가나다]', { delay: 15 }), b.page.keyboard.type('[ABC]', { delay: 15 })]);
-    await expect.poll(async () => (await docText(a.page)) === (await docText(b.page)), { timeout: 10_000 }).toBe(true);
+    await Promise.all([
+      a.page.keyboard.type('[가나다]', { delay: 15 }),
+      b.page.keyboard.type('[ABC]', { delay: 15 }),
+    ]);
+    await expect
+      .poll(async () => (await docText(a.page)) === (await docText(b.page)), { timeout: 10_000 })
+      .toBe(true);
     const final = await docText(a.page);
-    test.info().annotations.push({ type: 'note', description: `수렴 결과: ${JSON.stringify(final)}` });
-    await expect.poll(async () => textOf(await stored(park, p.id)).trim(), { timeout: 10_000 }).toBe(final.replace(/\n+/g, ''));
+    test
+      .info()
+      .annotations.push({ type: 'note', description: `수렴 결과: ${JSON.stringify(final)}` });
+    await expect
+      .poll(async () => textOf(await stored(park, p.id)).trim(), { timeout: 10_000 })
+      .toBe(final.replace(/\n+/g, ''));
     // 두 사람 글자가 모두 들어갔다(순서 보존은 아래 별도 테스트)
     for (const ch of '[ABC][가나다]') expect(final).toContain(ch);
     expect(final.length).toBe('공통 문장 '.length + '[ABC][가나다]'.length);
@@ -66,7 +81,9 @@ test.describe('COL-01 동시 편집', () => {
     await b.ctx.close();
   });
 
-  test('COL-01 같은 위치에 동시에 입력해도 각자 입력한 글자 순서가 유지된다(의도 보존)', async ({ browser }) => {
+  test('COL-01 같은 위치에 동시에 입력해도 각자 입력한 글자 순서가 유지된다(의도 보존)', async ({
+    browser,
+  }) => {
     const p = await createPage(park, { teamspaceId: ts.id }, `의도보존 ${uniq()}`);
     const [a, b] = await twoEditors(browser, p.id);
     await body(a.page).click();
@@ -74,8 +91,13 @@ test.describe('COL-01 동시 편집', () => {
     await expect(body(b.page)).toContainText('기준');
     await body(b.page).locator('p').first().click();
     await b.page.keyboard.press('End');
-    await Promise.all([a.page.keyboard.type('[가나다]', { delay: 60 }), b.page.keyboard.type('[ABC]', { delay: 60 })]);
-    await expect.poll(async () => (await docText(a.page)) === (await docText(b.page)), { timeout: 10_000 }).toBe(true);
+    await Promise.all([
+      a.page.keyboard.type('[가나다]', { delay: 60 }),
+      b.page.keyboard.type('[ABC]', { delay: 60 }),
+    ]);
+    await expect
+      .poll(async () => (await docText(a.page)) === (await docText(b.page)), { timeout: 10_000 })
+      .toBe(true);
     const final = await docText(a.page);
     test.info().annotations.push({ type: 'note', description: `결과: ${JSON.stringify(final)}` });
     expect(final).toContain('[ABC]');
@@ -93,8 +115,15 @@ test.describe('COL-01 동시 편집', () => {
     await a.page.keyboard.press('End');
     await tb.click();
     await b.page.keyboard.press('End');
-    await Promise.all([a.page.keyboard.type('-A', { delay: 20 }), b.page.keyboard.type('-B', { delay: 20 })]);
-    await expect.poll(async () => (await titleText(a.page)) === (await titleText(b.page)), { timeout: 10_000 }).toBe(true);
+    await Promise.all([
+      a.page.keyboard.type('-A', { delay: 20 }),
+      b.page.keyboard.type('-B', { delay: 20 }),
+    ]);
+    await expect
+      .poll(async () => (await titleText(a.page)) === (await titleText(b.page)), {
+        timeout: 10_000,
+      })
+      .toBe(true);
     const t = await titleText(a.page);
     test.info().annotations.push({ type: 'note', description: `제목 수렴: ${JSON.stringify(t)}` });
     expect([...t].sort().join('')).toBe([...'제목-A-B'].sort().join(''));
@@ -103,7 +132,9 @@ test.describe('COL-01 동시 편집', () => {
     await b.ctx.close();
   });
 
-  test('COL-01 편집 미만 권한자는 읽기 전용, 읽기 전용 연결이 보낸 변경은 서버가 버리고 연결을 끊는다', async ({ page }) => {
+  test('COL-01 편집 미만 권한자는 읽기 전용, 읽기 전용 연결이 보낸 변경은 서버가 버리고 연결을 끊는다', async ({
+    page,
+  }) => {
     const p = await createPage(park, { teamspaceId: ts.id }, `읽기전용 ${uniq()}`);
     const w = await openDoc(park, p.id);
     typeInto(w.doc, '원래 내용');
@@ -117,7 +148,9 @@ test.describe('COL-01 동시 편집', () => {
     expect(r.readOnly).toBe(true);
     typeInto(r.doc, ' 침입');
     await until(() => r.closed !== null, 5_000, 'readonly violation close');
-    test.info().annotations.push({ type: 'note', description: `close ${JSON.stringify(r.closed)}` });
+    test
+      .info()
+      .annotations.push({ type: 'note', description: `close ${JSON.stringify(r.closed)}` });
     await sleep(2500); // 저장 디바운스(2초)보다 길게 기다려 반영되지 않았는지 본다
     expect(textOf(await stored(park, p.id))).not.toContain('침입');
     expect(fragText(w.doc)).not.toContain('침입');
@@ -142,7 +175,10 @@ test.describe('COL-01 동시 편집', () => {
     }
     lat.sort((x, y) => x - y);
     const p95 = lat[Math.ceil(lat.length * 0.95) - 1]!;
-    test.info().annotations.push({ type: 'metric', description: `원격 반영 p50 ${lat[24]!.toFixed(1)}ms · p95 ${p95.toFixed(1)}ms · max ${lat[49]!.toFixed(1)}ms` });
+    test.info().annotations.push({
+      type: 'metric',
+      description: `원격 반영 p50 ${lat[24]!.toFixed(1)}ms · p95 ${p95.toFixed(1)}ms · max ${lat[49]!.toFixed(1)}ms`,
+    });
     expect(p95).toBeLessThan(300);
     a.destroy();
     b.destroy();
@@ -162,8 +198,13 @@ test.describe('COL-01 동시 편집', () => {
     await a.page.keyboard.type(' 온라인A');
     await expect(body(b.page)).not.toContainText('온라인A');
     await b.ctx.setOffline(false);
-    await expect.poll(async () => (await docText(a.page)) === (await docText(b.page)), { timeout: 30_000 }).toBe(true);
-    test.info().annotations.push({ type: 'note', description: `오프라인 병합: ${JSON.stringify(await docText(a.page))}` });
+    await expect
+      .poll(async () => (await docText(a.page)) === (await docText(b.page)), { timeout: 30_000 })
+      .toBe(true);
+    test.info().annotations.push({
+      type: 'note',
+      description: `오프라인 병합: ${JSON.stringify(await docText(a.page))}`,
+    });
     for (const t of ['오프라인B', '온라인A']) await expect(body(a.page)).toContainText(t);
     await a.ctx.close();
     await b.ctx.close();
@@ -202,7 +243,8 @@ test.describe('COL-01 동시 편집', () => {
     const ready = rt1.frames.find((f) => f.t === 'ready').seq as number;
     rt1.close();
     const made: string[] = [];
-    for (let i = 0; i < 3; i++) made.push((await createPage(park, { teamspaceId: ts.id }, `놓친 이벤트 ${i} ${uniq()}`)).id);
+    for (let i = 0; i < 3; i++)
+      made.push((await createPage(park, { teamspaceId: ts.id }, `놓친 이벤트 ${i} ${uniq()}`)).id);
     const rt2 = await openRt(choi, ready);
     await until(() => made.every((id) => JSON.stringify(rt2.events).includes(id)), 5_000, 'replay');
     const seqs = rt2.events.map((e) => e.seq);

@@ -15,8 +15,10 @@ export interface UploadedFile {
 
 export interface PageRefInfo {
   title: string;
-  /** 이모지 아이콘 (파일 아이콘은 M1에서 문서 아이콘으로 대신) */
+  /** 이모지 아이콘 */
   emoji: string | null;
+  /** PAGE-02 업로드 이미지 아이콘 (서명 URL은 resolveFileUrl로) */
+  iconFileId?: string | null;
   /** 볼 수 없거나 없는 페이지 */
   missing: boolean;
   trashed?: boolean;
@@ -109,6 +111,9 @@ export function EditorServicesProvider({
     </ServicesContext.Provider>
   );
 }
+
+/** 제공자 밖(댓글 편집기 팝업 등)에서도 쓸 수 있게: 없으면 null */
+export const useMaybeEditorServices = (): Ctx | null => useContext(ServicesContext);
 
 export function useEditorServices(): Ctx {
   const c = useContext(ServicesContext);

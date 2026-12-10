@@ -25,6 +25,8 @@ export type Hooks = {
   unreadCount(): number;
   badgeText(): string;
   windowUrls(): string[];
+  language(): 'ko' | 'en' | null;
+  menuLabels(): string[];
   listening(): { deepLink: boolean; notificationClick: boolean }[];
 };
 
@@ -89,6 +91,7 @@ test('DESK-01 브리지는 필요한 함수만 노출하고 Node·ipcRenderer는
       'onDeepLink',
       'onNotificationClick',
       'openWindow',
+      'setLanguage',
       'platform',
       'setBadge',
       'showNotification',
@@ -283,5 +286,33 @@ test('DESK-01 창 크기·위치를 기억한다', async () => {
     BrowserWindow.getAllWindows()[0]!.getBounds(),
   );
   expect({ width: b.width, height: b.height }).toEqual({ width: 1000, height: 640 });
+  await second.app.close();
+});
+
+test('UX-02 웹이 알려 준 언어로 메뉴를 다시 그리고, 다음 실행에도 그 언어로 시작한다', async () => {
+  const first = await launch();
+  expect(await hooks(first.app, (h) => h.language())).toBeNull();
+  await expect(
+    first.page.evaluate(() => window.libroDesktop!.setLanguage!({ language: 'ja' as never })),
+  ).rejects.toThrow(/INVALID_ARGS/);
+  await first.page.evaluate(() => window.libroDesktop!.setLanguage!({ language: 'en' }));
+  expect(await hooks(first.app, (h) => h.menuLabels())).toEqual(
+    process.platform === 'darwin'
+      ? ['Sae-A Libro', 'File', 'Edit', 'View', 'Window', 'Help']
+      : ['File', 'Edit', 'View', 'Window', 'Help'],
+  );
+  await first.page.evaluate(() => window.libroDesktop!.setLanguage!({ language: 'ko' }));
+  expect((await hooks(first.app, (h) => h.menuLabels())).slice(-4)).toEqual([
+    '편집',
+    '보기',
+    '창',
+    '도움말',
+  ]);
+  await first.page.evaluate(() => window.libroDesktop!.setLanguage!({ language: 'en' }));
+  await first.app.close();
+
+  const second = await launch([], true);
+  expect(await hooks(second.app, (h) => h.language())).toBe('en');
+  expect(await hooks(second.app, (h) => h.menuLabels())).toContain('Edit');
   await second.app.close();
 });

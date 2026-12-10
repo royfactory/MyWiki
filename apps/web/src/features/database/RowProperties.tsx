@@ -48,6 +48,12 @@ export function RowProperties({ dbId, rowId }: { dbId: string; rowId: string }) 
   const db = useDatabase(dbId).data;
   const row = useRowData(dbId, rowId);
   const qc = useQueryClient();
+  // 새 행의 사람 이름은 나중에 들어온다(ensureRowUsers) → 그 캐시를 구독해 다시 그린다
+  useQuery({
+    queryKey: qk.dbRowUsers(dbId, rowId),
+    queryFn: async () => (await fetchRow(dbId, rowId)).users,
+    enabled: false,
+  });
   const users = collectUsers(qc, dbId);
   // 행 페이지만 연 경우에도 같은 DB의 실시간 이벤트를 받는다
   useEffect(() => subscribePages([dbId]), [dbId]);

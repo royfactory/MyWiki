@@ -54,7 +54,7 @@ export function compileView(
       a = `j${aliases.size}`;
       aliases.set(p.id, a);
       joinParts.push(
-        sql`LEFT JOIN db_values ${sql.raw(a)} ON ${sql.raw(a)}.row_id = r.id AND ${sql.raw(a)}.property_id = ${p.id}::uuid`,
+        sql`LEFT JOIN db_values ${sql.raw(a)} ON ${sql.raw(a)}.row_id = r.id AND ${sql.raw(a)}.property_id = ${p.id}::uuid AND ${sql.raw(a)}.workspace_id = r.workspace_id`,
       );
     }
     return a;

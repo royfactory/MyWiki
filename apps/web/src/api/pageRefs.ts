@@ -60,6 +60,7 @@ export function toRefInfo(r: ResolvedPage | undefined): PageRefInfo | undefined 
   return {
     title: r.title,
     emoji: r.icon?.type === 'emoji' ? r.icon.value : null,
+    iconFileId: r.icon?.type === 'file' ? r.icon.fileId : null,
     missing: false,
     trashed: r.state === 'trashed',
   };

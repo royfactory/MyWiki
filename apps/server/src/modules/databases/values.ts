@@ -4,6 +4,7 @@ import {
   type DateValue,
   type DbPropertyType,
   type PropertyConfig,
+  PROVISIONAL,
 } from '@libro/shared';
 import { DomainError } from '../../common/errors/domain-error.js';
 
@@ -32,7 +33,7 @@ export type EncodedValue = {
 
 /** 날짜 값의 시작·끝 → timestamptz 문자열 (날짜만이면 KST 자정, D-DB 잠정) */
 export function dateToTs(v: string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00+09:00` : v;
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00${PROVISIONAL.dbDateOnlyOffset}` : v;
 }
 
 const optionsOf = (c: PropertyConfig) => c.options ?? [];

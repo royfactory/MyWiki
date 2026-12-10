@@ -73,4 +73,39 @@ describe('이벤트 → 캐시 반영', () => {
     applyEvent(qc, ev('notification.read', { ids: [n.id], unreadCount: 3 }));
     expect(qc.getQueryData(qk.unread)).toBe(3);
   });
+  it('NOTI-01 목록을 받기 전에도 새 알림은 +1, 목록 없이 묶인 알림은 서버 수로 다시 받는다', async () => {
+    const qc = new QueryClient();
+    const fetches: number[] = [];
+    qc.setQueryDefaults(qk.unread, {
+      queryFn: () => {
+        fetches.push(1);
+        return 7;
+      },
+    });
+    qc.setQueryData(qk.unread, 0);
+    const n = {
+      id: '0193b6a0-0000-7000-8000-000000000902',
+      type: 'page_shared',
+      accessible: true,
+      pageId: null,
+      page: null,
+      threadId: null,
+      commentId: null,
+      actors: [],
+      actorCount: 1,
+      data: {},
+      readAt: null,
+      createdAt: '2026-12-10T00:00:00Z',
+      updatedAt: '2026-12-10T00:00:00Z',
+    };
+    applyEvent(qc, ev('notification.created', { notification: n }));
+    expect(qc.getQueryData(qk.unread)).toBe(1);
+    expect(qc.getQueryState(qk.unread)!.isInvalidated).toBe(false);
+    applyEvent(
+      qc,
+      ev('notification.created', { notification: { ...n, updatedAt: '2026-12-10T00:05:00Z' } }),
+    );
+    expect(qc.getQueryData(qk.unread)).toBe(1);
+    expect(qc.getQueryState(qk.unread)!.isInvalidated).toBe(true);
+  });
 });

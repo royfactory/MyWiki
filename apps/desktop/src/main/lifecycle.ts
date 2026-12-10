@@ -45,6 +45,20 @@ export class PushListeners {
   }
 }
 
+/**
+ * 창의 문서가 실제로 바뀌었을 때만 구독을 지운다.
+ * did-start-navigation은 셸이 will-navigate에서 막을 이동(앱 밖 링크)에도 먼저 오므로 쓰지 않는다 —
+ * 거기서 지우면 페이지는 그대로인데 구독만 사라져, 다음 알림 클릭에 셸이 페이지를 새로 읽는다.
+ * did-navigate는 최상위 프레임의 문서 교체가 확정(commit)됐을 때만 온다(같은 문서 안 이동은 did-navigate-in-page).
+ * 새 문서의 preload·웹은 commit 뒤에 구독을 알리므로 순서가 맞다
+ */
+export function resetListenersOnDocumentChange(
+  contents: { id: number; on(event: 'did-navigate', l: () => void): unknown },
+  listeners: Pick<PushListeners, 'reset'>,
+): void {
+  contents.on('did-navigate', () => listeners.reset(contents.id));
+}
+
 /** DESK-02 같은 tag 알림은 dedupMs 안에 한 번만 (창마다 같은 notification.created를 받는다) */
 export class NotificationDedup {
   private readonly seen = new Map<string, number>();

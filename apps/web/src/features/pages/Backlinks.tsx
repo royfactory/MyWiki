@@ -3,6 +3,7 @@ import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import { useBacklinks } from '../../api/mentions';
 import { t } from '../../i18n';
+import { PageIconGlyph } from './PageIconGlyph';
 
 /** LINK-04 백링크: 페이지 아래 "이 페이지를 언급한 곳 N" — 구절·경로·개수 (볼 수 없는 곳은 서버가 뺀다) */
 export function Backlinks({ pageId }: { pageId: string }) {
@@ -32,7 +33,7 @@ export function Backlinks({ pageId }: { pageId: string }) {
                 to={`/p/${b.page.id}`}
                 className="text-ui-body font-semibold text-page-link underline decoration-[var(--text-page-link-underline)] underline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
               >
-                {b.page.icon?.type === 'emoji' ? `${b.page.icon.value} ` : ''}
+                <PageIconGlyph icon={b.page.icon} size={16} className="mr-1 align-[-2px]" />
                 {b.page.title || t('page.untitled')}
               </Link>
               {b.path.length > 0 && (

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseHtmlDocument } from './convert/html-import.js';
 
 // IO-05 PDF 문서 틀: 06 §8 인쇄 규격. 토큰(@libro/ui tokens.css) + 블록 스타일(@libro/editor doc.css, 인쇄 규칙 포함)
-// + Pretendard Variable(data URL로 내장) + @page 여백 상자(머리글 워드마크·문서 제목, 바닥글 "세아리브로 · 내보낸 사람 · 시각" · 쪽 번호).
+// + Pretendard Variable·D2Coding(코드)·마루 부리(명조)(data URL로 내장, 06 §3.1) + @page 여백 상자(머리글 워드마크·문서 제목, 바닥글 "세아리브로 · 내보낸 사람 · 시각" · 쪽 번호).
 // 머리글·바닥글은 Chromium page.pdf 템플릿 대신 CSS 여백 상자를 쓴다 — 본문과 같은 글꼴(한글)을 쓸 수 있다.
 
 const require = createRequire(import.meta.url);
@@ -35,6 +35,52 @@ function loadAssets() {
   return assets;
 }
 
+/**
+ * 06 §3.1 선택 글꼴 (웹 apps/web/public/fonts와 같은 파일 — 같은 npm 재배포본을 서버 의존으로 둔다. 서버는 웹 앱에 의존하지 않는다).
+ * D2Coding: 코드 블록·인라인 코드·고정폭 페이지, 마루 부리: 명조 페이지. 쓰는 문서에만 넣는다(각 1.5~3MB)
+ */
+const OPTIONAL_FONTS = {
+  mono: {
+    family: 'D2Coding',
+    pkg: '@kfonts/d2coding/package.json',
+    files: [
+      [400, 'D2Coding.woff2'],
+      [700, 'D2CodingBold.woff2'],
+    ],
+  },
+  serif: {
+    family: 'MaruBuri',
+    pkg: '@kfonts/maruburi/package.json',
+    files: [
+      [400, 'MaruBuri-Regular.woff2'],
+      [700, 'MaruBuri-Bold.woff2'],
+    ],
+  },
+} as const;
+const optionalFaces = new Map<keyof typeof OPTIONAL_FONTS, string>();
+function optionalFace(kind: keyof typeof OPTIONAL_FONTS): string {
+  const hit = optionalFaces.get(kind);
+  if (hit) return hit;
+  const f = OPTIONAL_FONTS[kind];
+  const dir = dirname(require.resolve(f.pkg));
+  const css = f.files
+    .map(
+      ([weight, file]) =>
+        `@font-face{font-family:'${f.family}';font-weight:${weight};font-style:normal;font-display:block;src:url(data:font/woff2;base64,${readFileSync(join(dir, file)).toString('base64')}) format('woff2');}`,
+    )
+    .join('\n');
+  optionalFaces.set(kind, css);
+  return css;
+}
+
+/** 이 문서에 필요한 선택 글꼴: 고정폭 페이지 또는 코드(블록·인라인) → D2Coding, 명조 페이지 → 마루 부리 */
+export function pdfFontsFor(sections: PdfSection[]): Array<'mono' | 'serif'> {
+  const out: Array<'mono' | 'serif'> = [];
+  if (sections.some((s) => s.font === 'mono' || /<(code|pre)\b/i.test(s.html))) out.push('mono');
+  if (sections.some((s) => s.font === 'serif')) out.push('serif');
+  return out;
+}
+
 /** CSS 문자열 리터럴 (따옴표·역슬래시·줄바꿈·`<` 이스케이프) */
 export function cssString(s: string): string {
   return `"${s.replace(/[\\"\n\r\f<>]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
@@ -48,6 +94,8 @@ export interface PdfSection {
   title: string;
   /** renderPrintHtml 결과 (`<div class="libro-doc">…`) */
   html: string;
+  /** UX-07 페이지 글꼴 (data-font → --font-body) */
+  font?: 'default' | 'serif' | 'mono';
 }
 
 export interface PdfDocumentOptions {
@@ -113,10 +161,12 @@ body { font-family: var(--font-body); color: var(--text-primary); }
     `<!doctype html><html lang="${o.lang === 'en' ? 'en' : 'ko'}"><head><meta charset="utf-8"><title></title><style></style></head><body></body></html>`,
   );
   d.title = o.title;
-  d.querySelector('style')!.textContent = `${css}\n${print}`;
+  const faces = pdfFontsFor(sections).map(optionalFace).join('\n');
+  d.querySelector('style')!.textContent = `${faces}\n${css}\n${print}`;
   for (const s of sections) {
     const section = d.createElement('section');
     section.className = 'libro-print-page';
+    if (s.font === 'serif' || s.font === 'mono') section.setAttribute('data-font', s.font);
     const h = d.createElement('h1');
     h.className = 'libro-print-title';
     h.textContent = s.title;

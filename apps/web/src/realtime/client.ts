@@ -8,11 +8,15 @@ import {
 import { create } from 'zustand';
 import { api } from '../api/client';
 import { wsUrl } from '../lib/basePath';
+import { onNetworkChange } from '../lib/network';
 
 // 이벤트 WebSocket 클라이언트 (04 §10, RT-01~06)
 // 티켓(POST /rt/tickets) → WSS {base}rt?ticket=&cursor= → 재전송 → ready → 실시간
-// - seq 커서: 이미 본 seq 이하는 버린다(멱등). 중간이 비면 onGap(화면 데이터 다시 불러오기)
+// - seq 커서: 이미 본 seq 이하는 버린다(멱등). seq는 워크스페이스 전체 순번이고 Gateway가 받는 사람 권한으로
+//   거른 뒤 순서대로 보낸다(구멍은 Gateway가 DB에서 메운다) → 건너뛴 번호는 정상이다. 다시 불러오기는 resync_required만
+//   (QA2 N1: 구멍을 resync로 보면 그 이벤트를 버리고 캐시 전체를 무효화해 알림 수가 실시간으로 붙지 않았다)
 // - 끊기면 지수 백오프(1s → 30s, 지터). 끊긴 지 3초가 넘으면 "연결 중…" 배너(RT-05)
+// - 브라우저 offline이면 바로 끊고 "연결 중…"(heartbeat를 기다리지 않는다), online이면 백오프를 처음부터 다시 바로 연결
 // - heartbeat: 서버 ping에 pong. 아무 프레임도 heartbeat×2+5초 동안 없으면 끊고 다시 붙는다(RT-06)
 
 export type RealtimeStatus = 'idle' | 'connecting' | 'open' | 'reconnecting';
@@ -59,6 +63,7 @@ export class RealtimeClient {
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private heartbeatMs = DEFAULT_HEARTBEAT_MS;
   private pages: string[] = [];
+  private offNetwork: (() => void) | undefined;
   private readonly getTicket: () => Promise<string>;
   private readonly createSocket: (url: string) => WebSocket;
 
@@ -81,11 +86,14 @@ export class RealtimeClient {
     this.stopped = false;
     this.cursor = Math.max(this.cursor, cursor);
     this.attempt = 0;
+    this.offNetwork = onNetworkChange((online) => (online ? this.onOnline() : this.onOffline()));
     void this.connect();
   }
 
   stop() {
     this.stopped = true;
+    this.offNetwork?.();
+    this.offNetwork = undefined;
     this.gen += 1;
     clearTimeout(this.retryTimer);
     clearTimeout(this.watchdog);
@@ -185,16 +193,40 @@ export class RealtimeClient {
         return;
       case 'ev': {
         if (f.seq <= this.cursor) return; // 이미 반영(멱등)
-        const gap = this.cursor > 0 && f.seq > this.cursor + 1;
         this.cursor = f.seq;
-        if (gap) this.handlers.onResync();
-        else this.handlers.onEvent(f);
+        this.handlers.onEvent(f);
         this.send({ t: 'ack', seq: f.seq });
         return;
       }
       default:
         return;
     }
+  }
+
+  /** 브라우저가 오프라인: 소켓을 바로 버리고(닫힘 이벤트를 기다리지 않는다) 재연결 대기 + 배너 */
+  private onOffline() {
+    if (this.stopped) return;
+    this.gen += 1; // 진행 중인 티켓 요청·연결은 버린다
+    clearTimeout(this.watchdog);
+    clearTimeout(this.retryTimer);
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close(1000);
+    this.clearBanner();
+    useRealtime.setState({ status: 'reconnecting', banner: true });
+    // online 이벤트를 놓쳐도 백오프로는 계속 다시 시도한다
+    this.scheduleReconnect();
+  }
+
+  /** 다시 온라인: 백오프를 처음부터, 기다리지 않고 바로 연결 */
+  private onOnline() {
+    if (this.stopped || this.ws?.readyState === 1) return;
+    clearTimeout(this.retryTimer);
+    this.attempt = 0; // 실패하면 1s부터 다시 (배너는 ready까지 그대로)
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close(1000);
+    void this.connect();
   }
 
   /** heartbeat 감시: 프레임이 올 때마다 다시 잰다 */

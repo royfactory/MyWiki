@@ -106,8 +106,20 @@ const en: Record<MessageKey, string> = {
 export type ShellLanguage = 'ko' | 'en';
 export type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
-export const resolveShellLanguage = (osLocale: string): ShellLanguage =>
-  osLocale.toLowerCase().startsWith('en') ? 'en' : 'ko';
+/** UX-02 셸 언어: 웹이 알려 준 언어(저장값) → OS 언어(en으로 시작하면 영어, 아니면 한국어) */
+export const resolveShellLanguage = (
+  stored: ShellLanguage | null,
+  osLocale: string,
+): ShellLanguage => stored ?? (osLocale.toLowerCase().startsWith('en') ? 'en' : 'ko');
+
+/** userData/settings.json에서 셸 언어. 없거나 깨졌으면 null (OS 언어를 따른다) */
+export function parseStoredLanguage(raw: unknown): ShellLanguage | null {
+  const v = raw && typeof raw === 'object' ? (raw as { language?: unknown }).language : undefined;
+  return v === 'ko' || v === 'en' ? v : null;
+}
+
+/** settings.json 내용 (모르는 키는 버린다) */
+export const serializeSettings = (language: ShellLanguage | null) => ({ language });
 
 export function createTranslator(lang: ShellLanguage): Translate {
   const dict: Record<MessageKey, string> = lang === 'en' ? en : ko;

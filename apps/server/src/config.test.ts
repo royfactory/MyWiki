@@ -21,6 +21,7 @@ const prodEnv = (): NodeJS.ProcessEnv => ({
   LIBRO_JWT_SECRET: 'prod-jwt-secret-prod-jwt-secret-prod-jwt-01',
   LIBRO_INTERNAL_TOKEN: 'prod-internal-token-prod-internal-token-0123',
   LIBRO_WEB_ORIGIN: 'https://libro.sae-a.com',
+  LIBRO_PUBLIC_APP_URL: 'https://libro.sae-a.com/',
   LIBRO_S3_ENDPOINT: 'https://s3.sae-a.com',
   LIBRO_S3_BUCKET: 'libro-prod',
   LIBRO_S3_ACCESS_KEY: 'AKIAPROD',
@@ -78,5 +79,32 @@ describe('AUTH-01 · ADM-05 설정', () => {
       'https://a.cloudfront.net',
       'https://b.example',
     ]);
+  });
+});
+
+describe('QA2 N2 메일·내보내기 절대 링크의 앱 주소', () => {
+  it('NOTI-03 LIBRO_PUBLIC_APP_URL이 있으면 그것(끝 / 보정), 없으면 WEB_ORIGIN + PROXIED_BASE_PATH, 그것도 없으면 BASE_PATH', () => {
+    const base = { ...devEnv(), LIBRO_PUBLIC_APP_URL: '' };
+    expect(
+      loadConfig({ ...base, LIBRO_PUBLIC_APP_URL: 'https://host.example/code/ports/5280' })
+        .publicAppUrl,
+    ).toBe('https://host.example/code/ports/5280/');
+    expect(loadConfig(base).publicAppUrl).toBe('http://localhost:5273/code/ports/5280/');
+    expect(
+      loadConfig({ ...base, LIBRO_PROXIED_BASE_PATH: '', LIBRO_BASE_PATH: '/wiki/' }).publicAppUrl,
+    ).toBe('http://localhost:5273/wiki/');
+    // 개발 .env.example은 사용자 화면 주소
+    expect(loadConfig(devEnv()).publicAppUrl).toBe(
+      'https://d1pudha88n2har.cloudfront.net/code/ports/5280/',
+    );
+  });
+  it('NOTI-03 운영에서는 LIBRO_PUBLIC_APP_URL이 필수이고 https여야 한다', () => {
+    const { LIBRO_PUBLIC_APP_URL: _omit, ...noUrl } = prodEnv();
+    void _omit;
+    expect(() => loadConfig(noUrl)).toThrow(/LIBRO_PUBLIC_APP_URL/);
+    expect(() =>
+      loadConfig({ ...prodEnv(), LIBRO_PUBLIC_APP_URL: 'http://libro.sae-a.com/' }),
+    ).toThrow(/LIBRO_PUBLIC_APP_URL/);
+    expect(loadConfig(prodEnv()).publicAppUrl).toBe('https://libro.sae-a.com/');
   });
 });

@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { Redis } from 'ioredis';
 import type { Database } from '@libro/db';
 import type { StorageProvider } from '@libro/providers';
-import { TIMINGS } from '@libro/shared';
+import { TIMINGS, PROVISIONAL } from '@libro/shared';
 import { sql } from 'drizzle-orm';
 import type { Logger } from '../common/infra/logger.js';
 import { cronFailures } from '../common/metrics/metrics.js';
@@ -106,7 +106,7 @@ export function baseCronTasks(pool: pg.Pool): CronTask[] {
 }
 
 /** 05 §4: 90일 지나고 읽은 알림 삭제 (NOTI-01) */
-export const NOTIFICATION_RETENTION_DAYS = 90;
+export const NOTIFICATION_RETENTION_DAYS = PROVISIONAL.notificationRetentionDays; // D-NOTI02
 
 /** M3 cron (04 §8.11): 버전 유휴·주기 스냅샷, 휴지통 영구 삭제, 알림 정리, 검토 기한 알림 */
 export function m3CronTasks(d: {
@@ -124,6 +124,7 @@ export function m3CronTasks(d: {
       name: 'notifications-cleanup',
       everyMs: 60 * 60_000,
       run: () =>
+        // tenant-scope: 운영 정리 cron — 모든 워크스페이스의 읽은 알림을 보관 기간 뒤 지운다
         d.db.execute(
           sql`DELETE FROM notifications WHERE read_at IS NOT NULL AND read_at < now() - make_interval(days => ${NOTIFICATION_RETENTION_DAYS})`,
         ),

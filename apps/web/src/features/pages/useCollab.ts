@@ -9,12 +9,13 @@ import {
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { toMarkdown, yDocToJson } from '@libro/editor';
 import { collabColorIndex } from '@libro/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { api, ApiError } from '../../api/client';
 import { wsUrl } from '../../lib/basePath';
 import { idbName, PENDING_PREFIX, registerLocalDoc } from '../../lib/localDocs';
+import { onNetworkChange } from '../../lib/network';
 
 // COL-01·03·06·07 공동 편집 연결 (04 §6.1, §6.6, §8.2)
 // - 티켓은 1회용 → provider token을 함수로(재연결마다 새 티켓)
@@ -38,6 +39,8 @@ export interface Peer {
 
 export interface CollabState {
   status: CollabStatus;
+  /** COL-03 브라우저가 오프라인(offline 이벤트). 다시 시도하느라 connecting이어도 오프라인으로 보인다 */
+  offline: boolean;
   /** 서버와 처음 동기화가 끝났다 */
   synced: boolean;
   /** 로컬(IndexedDB)에서 문서를 불러왔다 */
@@ -111,8 +114,56 @@ const snapshot = (doc: Y.Doc): string | null => {
   }
 };
 
+/**
+ * COL-03 볼 권한까지 잃어 페이지 화면이 내려가도(접근 불가 화면) 이 기기에만 있던 변경을 복사할 수 있게
+ * 남겨 둔 Markdown (페이지별, 이 탭에서만)
+ */
+const lostCopies = new Map<string, string>();
+
+/**
+ * 접근 불가가 된 페이지에 이 기기의 보류 변경이 있으면 복사용 Markdown을 돌려준다(읽은 뒤 로컬 보관은 지운다).
+ * 페이지 화면이 먼저 알았으면(forbid) 그 복사본, 아니면 IndexedDB의 로컬 문서에서. 없으면 null, 읽는 중 undefined
+ */
+export function useLostLocalCopy(
+  pageId: string,
+  userId: string | undefined,
+  enabled: boolean,
+): string | null | undefined {
+  const [copy, setCopy] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!enabled) return;
+    const known = lostCopies.get(pageId);
+    if (known !== undefined) {
+      setCopy(known);
+      return;
+    }
+    if (!userId || !readPending(pageId)) {
+      setCopy(null);
+      return;
+    }
+    let alive = true;
+    const doc = new Y.Doc();
+    const local = new IndexeddbPersistence(idbName(userId, pageId), doc);
+    void local.whenSynced
+      .then(async () => {
+        const md = snapshot(doc) ?? '';
+        lostCopies.set(pageId, md);
+        if (alive) setCopy(md);
+        writePending(pageId, null);
+        await local.clearData();
+      })
+      .catch(() => alive && setCopy(null))
+      .finally(() => doc.destroy());
+    return () => {
+      alive = false;
+    };
+  }, [pageId, userId, enabled]);
+  return enabled ? copy : null;
+}
+
 const INITIAL: CollabState = {
   status: 'connecting',
+  offline: false,
   synced: false,
   localReady: false,
   unsynced: 0,
@@ -135,10 +186,18 @@ export function useCollab(
   const [handle, setHandle] = useState<CollabHandle | null>(null);
   const [state, setState] = useState<CollabState>(INITIAL);
   const [epoch, setEpoch] = useState(0);
+  // QA6 COL-03: 로컬 보관을 버리고 다시 열 때(epoch+1) 넘겨줄 상태 — 오프라인 글 복사본(unmerged)이 초기화로 지워지지 않게
+  const carry = useRef<Partial<CollabState>>({});
 
   useEffect(() => {
     if (!enabled || !user) return;
-    setState(INITIAL);
+    const carried = carry.current;
+    carry.current = {};
+    setState({
+      ...INITIAL,
+      offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+      ...carried,
+    });
     let alive = true;
     let cleanup: (() => void) | null = null;
     const set = (p: Partial<CollabState>) => alive && setState((s) => ({ ...s, ...p }));
@@ -165,11 +224,17 @@ export function useCollab(
         const md = snapshot(doc) ?? '';
         set({ [why]: md } as Partial<CollabState>);
         writePending(pageId, null);
-        void local.clearData().then(() => alive && setEpoch((n) => n + 1));
+        void local.clearData().then(() => {
+          if (!alive) return;
+          carry.current = { ...carry.current, [why]: md };
+          setEpoch((n) => n + 1);
+        });
       };
       // 볼 수 없게 됐다: 이 기기에만 있던 변경은 복사본으로 보여 주고 로컬 보관을 지운다
       const forbid = () => {
-        set({ forbidden: true, unmerged: dirty || readPending(pageId) ? snapshot(doc) : null });
+        const copy = dirty || readPending(pageId) ? (snapshot(doc) ?? '') : null;
+        if (copy !== null) lostCopies.set(pageId, copy);
+        set({ forbidden: true, unmerged: copy });
         writePending(pageId, null);
         void local.clearData();
       };
@@ -223,6 +288,8 @@ export function useCollab(
             return;
           }
           if (msg.type === 'perm') set({ readOnly: msg.readOnly });
+          // QA2 C2: 재평가 결과 볼 수 없음 → 서버가 곧 4403으로 닫는다 (코드가 안 와도 같은 처리)
+          else if (msg.type === 'forbidden') forbid();
           else if (msg.type === 'connected') {
             set({ readOnly: msg.readOnly });
             if (msg.readOnly && (dirty || readPending(pageId))) dropLocal('unmerged');
@@ -244,6 +311,20 @@ export function useCollab(
           if (event.code === COLLAB_CLOSE.tooLarge) set({ tooLarge: true });
           if (event.code === COLLAB_CLOSE.readOnlyViolation && dirty) dropLocal('unmerged');
         },
+      });
+      // COL-03 브라우저 offline이면 heartbeat(30초)를 기다리지 않고 바로 끊긴 것으로 본다 → "오프라인 — 변경 N개 대기".
+      // 라이브러리의 강제 종료(메시지 시간 초과)와 같은 방식으로 close를 내면 소켓 정리·상태 갱신·재연결 예약이 한 번에 된다.
+      // online이면 재시도 대기(백오프)를 버리고 바로 다시 연결한다
+      const wsp = provider.configuration.websocketProvider;
+      const offNetwork = onNetworkChange((online) => {
+        if (!alive) return;
+        set({ offline: !online });
+        if (!online) {
+          if (wsp.status === 'disconnected') return;
+          (wsp as unknown as { emit: (e: string, p: unknown) => void }).emit('close', {
+            event: { code: 4000, reason: 'offline' },
+          });
+        } else if (wsp.status !== 'connected' && wsp.shouldConnect) void wsp.connect();
       });
       const awareness = provider.awareness;
       awareness?.setLocalStateField('user', {
@@ -289,6 +370,7 @@ export function useCollab(
             });
       setHandle({ doc, provider, waitSaved });
       cleanup = () => {
+        offNetwork();
         awareness?.off('change', onAwareness);
         setHandle(null);
         provider.destroy();
@@ -336,11 +418,17 @@ export function useCollab(
 }
 
 /** BLK-09 저장 상태 문구 키 */
-export function saveStatus(s: Pick<CollabState, 'status' | 'unsynced' | 'synced' | 'localReady'>): {
+export function saveStatus(
+  s: Pick<CollabState, 'status' | 'unsynced' | 'synced' | 'localReady'> & { offline?: boolean },
+): {
   key: 'save.saved' | 'save.syncing' | 'save.offline' | 'save.offlinePending' | 'save.connecting';
   count: number;
 } {
-  // 처음 연결 중(connecting)은 오프라인이 아니다. 끊긴 뒤(disconnected)만 오프라인
+  // 처음 연결 중(connecting)은 오프라인이 아니다. 끊긴 뒤(disconnected)·브라우저 offline이면 오프라인
+  if (s.offline)
+    return s.unsynced > 0
+      ? { key: 'save.offlinePending', count: s.unsynced }
+      : { key: 'save.offline', count: 0 };
   if (s.status === 'connecting' && s.unsynced === 0) return { key: 'save.connecting', count: 0 };
   if (s.status !== 'connected')
     return s.unsynced > 0

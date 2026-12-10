@@ -83,6 +83,7 @@ export class JobRunner {
         const handler = this.o.handlers[job.type];
         if (!handler) throw new Error(`핸들러 없음: ${job.type}`);
         await handler(job);
+        // tenant-scope: jobs 큐 (워크스페이스와 무관한 작업도 있다, 잠근 행 ID로만)
         await this.o.db.execute(sql`DELETE FROM jobs WHERE id = ${job.id}`);
         done({ outcome: 'ok' });
       } catch (err) {
@@ -91,6 +92,7 @@ export class JobRunner {
         const dead = attempts >= MAX_ATTEMPTS;
         jobsFailed.inc({ type: jobTypeLabel(job.type, this.known), dead });
         this.o.logger.warn({ err, jobId: job.id, type: job.type, attempts, dead }, 'jobs: failed');
+        // tenant-scope: jobs 큐 (잠근 행 ID로만)
         await this.o.db.execute(sql`
           UPDATE jobs SET attempts = ${attempts}, locked_at = NULL, locked_by = NULL,
                  last_error = ${String((err as Error)?.message ?? err).slice(0, 2000)},
@@ -105,6 +107,7 @@ export class JobRunner {
   }
 
   private async claim(): Promise<JobRow | null> {
+    // tenant-scope: jobs 큐 전체에서 다음 작업을 잠근다 (SKIP LOCKED, 운영 큐)
     const { rows } = await this.o.db.execute<{
       id: string;
       workspace_id: string | null;

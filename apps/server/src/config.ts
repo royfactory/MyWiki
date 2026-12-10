@@ -81,6 +81,11 @@ const Env = z.object({
   /** 워크숍 프록시 화면의 base path. 서버는 이 접두사가 붙은 요청도 받는다 */
   LIBRO_PROXIED_BASE_PATH: unsetIfEmpty(BasePath.optional()),
   LIBRO_WEB_ORIGIN: z.url().default('http://localhost:5273'),
+  /**
+   * QA2 N2 서버가 만드는 절대 링크(메일·내보내기)의 앱 주소 (전체 URL, 예 `https://host/code/ports/5280/`).
+   * 요청 문맥이 없는 worker가 쓴다. 비면 LIBRO_WEB_ORIGIN + (LIBRO_PROXIED_BASE_PATH ?? LIBRO_BASE_PATH). 운영 필수
+   */
+  LIBRO_PUBLIC_APP_URL: unsetIfEmpty(z.url().optional()),
   LIBRO_EXTRA_WEB_ORIGINS: csv.pipe(z.array(z.url())),
   LIBRO_DATABASE_URL: z.url(),
   LIBRO_REDIS_URL: z.url(),
@@ -140,7 +145,27 @@ export type Config = Omit<Parsed, 'LIBRO_COOKIE_SECURE' | 'LIBRO_PDF_SANDBOX'> &
   allowedOrigins: string[];
   /** 서버가 떼어 내는 경로 접두사 (LIBRO_BASE_PATH, LIBRO_PROXIED_BASE_PATH 중 '/'가 아닌 것) */
   basePrefixes: string[];
+  /** 메일·내보내기 절대 링크의 앱 주소 (끝이 `/`). `${publicAppUrl}p/<id>` (QA2 N2) */
+  publicAppUrl: string;
 };
+
+/** QA2 N2 앱 절대 주소: LIBRO_PUBLIC_APP_URL → LIBRO_WEB_ORIGIN + (LIBRO_PROXIED_BASE_PATH ?? LIBRO_BASE_PATH) */
+export function publicAppUrl(
+  c: Pick<
+    Parsed,
+    'LIBRO_PUBLIC_APP_URL' | 'LIBRO_WEB_ORIGIN' | 'LIBRO_PROXIED_BASE_PATH' | 'LIBRO_BASE_PATH'
+  >,
+): string {
+  if (c.LIBRO_PUBLIC_APP_URL) {
+    const u = new URL(c.LIBRO_PUBLIC_APP_URL);
+    u.search = '';
+    u.hash = '';
+    return u.toString().replace(/\/*$/, '/');
+  }
+  const origin = new URL(c.LIBRO_WEB_ORIGIN).origin;
+  const proxied = c.LIBRO_PROXIED_BASE_PATH;
+  return `${origin}${proxied && proxied !== '/' ? proxied : c.LIBRO_BASE_PATH}`;
+}
 
 export class ConfigError extends Error {}
 
@@ -170,6 +195,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     LIBRO_PDF_SANDBOX: c.LIBRO_PDF_SANDBOX ?? prod,
     allowedOrigins: [...new Set([c.LIBRO_WEB_ORIGIN, ...c.LIBRO_EXTRA_WEB_ORIGINS])],
     basePrefixes,
+    publicAppUrl: publicAppUrl(c),
   };
 }
 
@@ -233,6 +259,16 @@ export function productionIssues(c: Parsed): Array<[string, string]> {
     'Entra를 쓰려면 테넌트 ID가 필요합니다',
   );
   add(!c.LIBRO_WEB_ORIGIN.startsWith('https://'), 'LIBRO_WEB_ORIGIN', HTTPS);
+  add(
+    !c.LIBRO_PUBLIC_APP_URL,
+    'LIBRO_PUBLIC_APP_URL',
+    '운영에서는 메일·내보내기 링크에 쓸 앱 주소(전체 URL)를 지정해야 합니다',
+  );
+  add(
+    !!c.LIBRO_PUBLIC_APP_URL && !c.LIBRO_PUBLIC_APP_URL.startsWith('https://'),
+    'LIBRO_PUBLIC_APP_URL',
+    HTTPS,
+  );
   add(c.LIBRO_COOKIE_SECURE === false, 'LIBRO_COOKIE_SECURE', HTTPS);
   add(
     c.LIBRO_EXTRA_WEB_ORIGINS.length > 0,

@@ -51,11 +51,13 @@ export function useSharedWithMe() {
   });
 }
 
+export const fetchPage = async (id: string) => PageDto.parse(await api('GET', `/pages/${id}`));
+
 export function usePage(id: string | undefined) {
   return useQuery({
     queryKey: qk.page(id ?? ''),
     enabled: !!id,
-    queryFn: async () => PageDto.parse(await api('GET', `/pages/${id}`)),
+    queryFn: () => fetchPage(id!),
     retry: (n, e) => n < 1 && !(e instanceof ApiError && e.status < 500),
     staleTime: 30_000,
   });

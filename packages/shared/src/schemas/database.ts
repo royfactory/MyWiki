@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IsoDateTime } from './common.js';
 import { PageIcon, PageLocationFields, PageTitle, TreeItem } from './page.js';
 import { UserRef } from './user.js';
+import { PROVISIONAL } from '../defaults/provisional.js';
 
 // M4 데이터베이스 (DB-01~08, TPL-03, 04 §8.7, 05 §3.8·§4.7).
 // DB = pages(kind=database) + 속성 + 보기, 행 = pages(kind=row, parent = DB 페이지) + db_values.
@@ -19,9 +20,10 @@ export const DB_LIMITS = {
   queryPageMax: 100,
   /** 일괄 삭제·변경 한 번에 */
   bulkMax: 1_000,
-  /** 이보다 많으면 CSV 가져오기는 worker 작업 (DB-08) */
-  csvSyncRowsMax: 10_000,
-  csvMaxBytes: 50 * 1024 * 1024,
+  /** 이보다 많으면 CSV 가져오기는 worker 작업 (DB-08, D-DB02) */
+  csvSyncRowsMax: PROVISIONAL.csv.syncRowsMax,
+  /** D-DB02 */
+  csvMaxBytes: PROVISIONAL.csv.maxBytes,
   /** 속성 삭제 후 복원 가능 기간 (DB-02) */
   deletedPropertyDays: 30,
   textMax: 10_000,
@@ -595,8 +597,8 @@ export const CsvPreviewResponse = z.object({
 });
 export type CsvPreviewResponse = z.infer<typeof CsvPreviewResponse>;
 /**
- * POST /databases/import — 새 DB. columns: 사용자가 확인한 이름·타입(titleIndex 열이 제목). 1만 행 이하는 바로(201 database),
- * 넘으면 202 {jobId} → job.completed 이벤트·알림
+ * POST /databases/import — 새 DB. columns: 사용자가 확인한 이름·타입(titleIndex 열이 제목). 1만 행 이하는 바로
+ * (201 {mode:'done', databaseId, rows}), 넘으면 202 {mode:'job', jobId} → job.completed 이벤트 + job_done 알림(csv_import)
  */
 export const CsvImportBody = PageLocationFields.extend({
   uploadId: z.uuid(),
@@ -627,6 +629,7 @@ export const CsvAppendBody = z.object({
     .max(DB_LIMITS.propertiesMax),
 });
 export type CsvAppendBody = z.infer<typeof CsvAppendBody>;
+/** POST /databases/import · /databases/:id/import — 바로 끝나면 201 `{mode:'done'}`, 1만 행 초과는 202 `{mode:'job'}` + 끝나면 job.completed·job_done 알림(jobKind csv_import) */
 export const CsvImportResponse = z.union([
   z.object({ mode: z.literal('done'), databaseId: z.uuid(), rows: z.number().int() }),
   z.object({ mode: z.literal('job'), jobId: z.uuid() }),
