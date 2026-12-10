@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "libro-dev",
+      "credentials": [{ "accessKey": "libro-dev", "secretKey": "libro-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

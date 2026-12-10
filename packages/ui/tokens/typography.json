@@ -1,0 +1,123 @@
+{
+  "$description": "06 §3 타이포그래피 + §4 레이아웃 치수. CSS 변수 이름은 점을 하이픈으로 바꾼 것",
+  "font.sans": "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
+  "font.serif": "'MaruBuri', 'Nanum Myeongjo', 'Noto Serif KR', serif",
+  "font.mono": "'D2Coding', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
+  "font.body": "var(--font-sans)",
+  "doc.title": {
+    "size": "40px",
+    "lineHeight": "1.25",
+    "weight": "700",
+    "letterSpacing": "-0.02em"
+  },
+  "doc.h1": {
+    "size": "30px",
+    "lineHeight": "1.35",
+    "weight": "700",
+    "marginTop": "32px"
+  },
+  "doc.h2": {
+    "size": "24px",
+    "lineHeight": "1.4",
+    "weight": "700",
+    "marginTop": "24px"
+  },
+  "doc.h3": {
+    "size": "20px",
+    "lineHeight": "1.45",
+    "weight": "600",
+    "marginTop": "16px"
+  },
+  "doc.body": {
+    "size": "16px",
+    "lineHeight": "1.75",
+    "weight": "400"
+  },
+  "doc.body-sm": {
+    "size": "14px",
+    "lineHeight": "1.7",
+    "weight": "400"
+  },
+  "doc.quote": {
+    "size": "17px",
+    "lineHeight": "1.75",
+    "weight": "400"
+  },
+  "doc.code": {
+    "size": "14px",
+    "lineHeight": "1.6",
+    "weight": "400"
+  },
+  "doc.caption": {
+    "size": "13px",
+    "lineHeight": "1.5",
+    "weight": "400",
+    "marginTop": "6px"
+  },
+  "doc.table": {
+    "size": "15px",
+    "lineHeight": "1.55",
+    "weight": "400"
+  },
+  "ui.title-lg": {
+    "size": "20px",
+    "lineHeight": "1.4",
+    "weight": "600"
+  },
+  "ui.title": {
+    "size": "16px",
+    "lineHeight": "1.45",
+    "weight": "600"
+  },
+  "ui.title-sm": {
+    "size": "14px",
+    "lineHeight": "1.45",
+    "weight": "600"
+  },
+  "ui.body": {
+    "size": "14px",
+    "lineHeight": "1.5",
+    "weight": "400"
+  },
+  "ui.body-sm": {
+    "size": "13px",
+    "lineHeight": "1.45",
+    "weight": "400"
+  },
+  "ui.sidebar": {
+    "size": "14px",
+    "lineHeight": "30px",
+    "weight": "500"
+  },
+  "ui.caption": {
+    "size": "12px",
+    "lineHeight": "1.45",
+    "weight": "400"
+  },
+  "ui.label": {
+    "size": "12px",
+    "lineHeight": "1.45",
+    "weight": "600"
+  },
+  "layout.sidebar-width": "260px",
+  "layout.sidebar-min": "200px",
+  "layout.sidebar-max": "420px",
+  "layout.topbar-height": "44px",
+  "layout.right-panel": "360px",
+  "layout.tree-row": "30px",
+  "layout.tree-indent": "16px",
+  "doc.width": "720px",
+  "doc.width-full": "min(100% - 192px, 1280px)",
+  "doc.gutter": "44px",
+  "doc.side-min": "96px",
+  "doc.block-gap": "4px",
+  "doc.block-pad": "3px",
+  "radius.xs": "4px",
+  "radius.sm": "6px",
+  "radius.md": "8px",
+  "radius.lg": "10px",
+  "radius.xl": "16px",
+  "motion.fast": "120ms",
+  "motion.panel": "200ms",
+  "motion.fade": "300ms"
+}

@@ -1,0 +1,76 @@
+// TanStack Query 키 (서버 상태는 모두 여기서 이름을 붙인다)
+export type TreeScope = { teamspaceId: string } | { private: true };
+export const scopeKey = (s: TreeScope) => ('teamspaceId' in s ? `ts:${s.teamspaceId}` : 'private');
+
+export const qk = {
+  bootstrap: ['bootstrap'] as const,
+  tree: (scope: string, parentId: string | null) => ['tree', scope, parentId ?? 'root'] as const,
+  treeAll: ['tree'] as const,
+  sharedWithMe: ['shared-with-me'] as const,
+  page: (id: string) => ['page', id] as const,
+  pageAll: ['page'] as const,
+  pageInfo: (id: string) => ['page-info', id] as const,
+  pageRef: (id: string) => ['page-ref', id] as const,
+  pageRefAll: ['page-ref'] as const,
+  favorites: ['favorites'] as const,
+  recent: ['recent'] as const,
+  home: ['home'] as const,
+  sidebar: ['me-sidebar'] as const,
+  teamspaces: (archived = false) => ['teamspaces', archived] as const,
+  teamspacesAll: ['teamspaces'] as const,
+  members: (id: string) => ['teamspace-members', id] as const,
+  users: (q: string) => ['users', q] as const,
+  sessions: ['sessions'] as const,
+  fileUrl: (id: string, variant: string) => ['file-url', id, variant] as const,
+  comments: (pageId: string) => ['comments', pageId] as const,
+  notifications: ['notifications'] as const,
+  unread: ['notifications-unread'] as const,
+  notificationSettings: ['notification-settings'] as const,
+  backlinks: (pageId: string) => ['backlinks', pageId] as const,
+  groups: (q: string) => ['groups', q] as const,
+  groupsAll: ['groups'] as const,
+  group: (id: string) => ['group', id] as const,
+  access: (pageId: string) => ['page-access', pageId] as const,
+  accessAll: ['page-access'] as const,
+  quickSearch: (q: string) => ['quick-search', q] as const,
+  search: (key: string) => ['search', key] as const,
+  versions: (pageId: string) => ['versions', pageId] as const,
+  version: (id: string) => ['version', id] as const,
+  versionDiff: (id: string, against: string) => ['version-diff', id, against] as const,
+  trash: (q: string) => ['trash', q] as const,
+  trashAll: ['trash'] as const,
+  trashPage: (id: string) => ['trash-page', id] as const,
+  templates: (scope: string, ts: string) => ['templates', scope, ts] as const,
+  templatesAll: ['templates'] as const,
+  template: (id: string) => ['template', id] as const,
+  verifications: (ts: string, status: string, sort: string) =>
+    ['verifications', ts, status, sort] as const,
+  verificationsAll: ['verifications'] as const,
+  // ADM-01~04 관리 · AUTH-02
+  authConfig: ['auth-config'] as const,
+  adminAll: ['admin'] as const,
+  adminMembers: (f: object) => ['admin', 'members', f] as const,
+  adminMembersAll: ['admin', 'members'] as const,
+  adminTeamspaces: (f: object) => ['admin', 'teamspaces', f] as const,
+  adminTeamspacesAll: ['admin', 'teamspaces'] as const,
+  adminWorkspace: ['admin', 'workspace'] as const,
+  auditLogs: (f: object) => ['admin', 'audit-logs', f] as const,
+  auditLogsAll: ['admin', 'audit-logs'] as const,
+  // M4 데이터베이스 (DB-01~08)
+  database: (id: string) => ['database', id] as const,
+  /** 행 목록: [db-rows, dbId, viewId, 보기 타입:설정 지문, 그룹 키(보드 열, 없으면 전체)] */
+  dbRows: (dbId: string, viewId: string, cfg: string, groupKey?: string | null) =>
+    groupKey === undefined
+      ? (['db-rows', dbId, viewId, cfg] as const)
+      : (['db-rows', dbId, viewId, cfg, groupKey ?? '__none__'] as const),
+  dbRowsOf: (dbId: string) => ['db-rows', dbId] as const,
+  dbRow: (dbId: string, rowId: string) => ['db-row', dbId, rowId] as const,
+  dbRowUsers: (dbId: string, rowId: string) => ['db-row-users', dbId, rowId] as const,
+  rowTemplates: (dbId: string) => ['row-templates', dbId] as const,
+  deletedProps: (dbId: string) => ['db-deleted-props', dbId] as const,
+  // IO-01~06 가져오기·내보내기
+  importJob: (id: string) => ['import-job', id] as const,
+  importJobs: ['import-jobs'] as const,
+  exportJob: (id: string) => ['export-job', id] as const,
+  exportJobs: ['export-jobs'] as const,
+};

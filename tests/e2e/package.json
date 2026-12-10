@@ -1,0 +1,22 @@
+{
+  "name": "@libro/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stack:up": "bash stack/up.sh",
+    "stack:down": "bash stack/down.sh",
+    "test:e2e": "bash -c 'source stack/env.sh && playwright test --output=${E2E_OUTPUT:-/tmp/libro-qa-m1}'",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.7",
+    "@libro/config": "workspace:*",
+    "typescript": "6.0.3",
+    "yjs": "13.6.33",
+    "@hocuspocus/provider": "4.10.0",
+    "ws": "8.23.1"
+  }
+}

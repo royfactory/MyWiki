@@ -1,0 +1,37 @@
+{
+  "name": "@libro/providers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:integration": "LIBRO_TEST_KIND=integration vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1186.0",
+    "@aws-sdk/s3-request-presigner": "3.1186.0",
+    "@libro/shared": "workspace:*",
+    "@node-rs/argon2": "2.2.2",
+    "jose": "6.3.0",
+    "mammoth": "1.13.1",
+    "nodemailer": "10.6.4",
+    "playwright": "1.65.2"
+  },
+  "devDependencies": {
+    "@libro/config": "workspace:*",
+    "@types/node": "22.20.7",
+    "@types/nodemailer": "8.0.2",
+    "testcontainers": "12.2.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

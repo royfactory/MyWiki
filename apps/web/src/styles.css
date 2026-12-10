@@ -1,0 +1,58 @@
+@import 'tailwindcss';
+@import '@libro/ui/styles/tokens.css';
+@import '@libro/ui/styles/theme.css';
+@import '@libro/editor/styles/doc.css';
+
+/* 공용 패키지의 클래스도 Tailwind가 찾도록 */
+@source '../../../packages/ui/src';
+@source '../../../packages/editor/src';
+
+/* 글꼴 파일(Pretendard Variable)은 public/fonts/pretendard에 직접 호스팅하고 index.html이 불러온다 (06 §3.1) */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font-feature-settings: 'ss06';
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+/* 06 §2.2 border.focus: 2px + offset 2px (사이드바 위는 흰색 — 컴포넌트가 outline-focus-sidebar).
+   M3 검토 H3: base 레이어에 둬야 컴포넌트의 outline-none·outline-offset 유틸이 이긴다(레이어 밖이면 유틸을 덮는다) */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    transition-duration: 0ms !important;
+  }
+}
+
+/* 글을 쓰는 곳(페이지 제목·본문)은 캐럿이 포커스 표시다 — 상자 테두리를 그리지 않는다 */
+.libro-title:focus-visible,
+.libro-doc:focus-visible {
+  outline: none;
+}
+
+/* 06 §5.2 트리: 포커스는 treeitem(li)에 있고 테두리는 그 행에 그린다 */
+[role='treeitem'] {
+  outline: none;
+}
+[role='treeitem']:focus-visible > .tree-row {
+  outline: 2px solid var(--border-focus-sidebar);
+  outline-offset: -2px;
+}

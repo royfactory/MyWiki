@@ -1,0 +1,931 @@
+/*
+ * 세아리브로 문서 스타일 — 06-design-system.md §3.2(본문 스케일), §5.3(블록 규격), §8(인쇄)
+ * 편집기(.libro-doc = ProseMirror 루트)와 PDF·정적 렌더러가 같이 쓴다.
+ * 값은 @libro/ui/styles/tokens.css의 CSS 변수만 쓴다(hex 금지). 작은 글씨: [data-size='small'], 글꼴: [data-font]
+ */
+
+.libro-doc,
+/* Tiptap이 넣는 .ProseMirror 기본 스타일(word-wrap·font-feature-settings)보다 앞서게 특이도를 올린다 */
+.ProseMirror.libro-doc {
+  --doc-scale: 1;
+  font-family: var(--font-body);
+  font-size: calc(var(--doc-body-size) * var(--doc-scale));
+  line-height: var(--doc-body-line-height);
+  color: var(--text-primary);
+  font-feature-settings: 'ss06';
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-variant-ligatures: normal;
+  outline: none;
+  caret-color: var(--text-primary);
+  padding-bottom: 30vh;
+}
+[data-size='small'] .libro-doc,
+.libro-doc[data-size='small'] {
+  /* 06 §3.2 작은 글씨 모드는 모든 doc.*를 0.875배 */
+  --doc-scale: 0.875;
+}
+
+/* ── 블록 상자: 위아래 패딩 3px, 블록 간격 4px ─────────────────── */
+.libro-doc > * + *,
+.libro-doc li > * + *,
+.libro-doc blockquote > * + *,
+.libro-doc .libro-callout-body > * + *,
+.libro-doc [data-type='detailsContent'] > * + * {
+  margin-top: var(--doc-block-gap);
+}
+.libro-doc p,
+.libro-doc h1,
+.libro-doc h2,
+.libro-doc h3 {
+  margin: 0;
+  padding: var(--doc-block-pad) 0;
+}
+.libro-doc ::selection {
+  background: var(--bg-selection);
+}
+
+/* 빈 문단 자리 표시 (06 §5.3, Placeholder 확장) */
+.libro-doc p.is-empty::before,
+.libro-doc p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--text-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* ── 제목 1~3 ─────────────────────────────────────────── */
+.libro-doc h1 {
+  font-size: calc(var(--doc-h1-size) * var(--doc-scale));
+  line-height: var(--doc-h1-line-height);
+  font-weight: var(--doc-h1-weight);
+  margin-top: var(--doc-h1-margin-top);
+}
+.libro-doc h2 {
+  font-size: calc(var(--doc-h2-size) * var(--doc-scale));
+  line-height: var(--doc-h2-line-height);
+  font-weight: var(--doc-h2-weight);
+  margin-top: var(--doc-h2-margin-top);
+}
+.libro-doc h3 {
+  font-size: calc(var(--doc-h3-size) * var(--doc-scale));
+  line-height: var(--doc-h3-line-height);
+  font-weight: var(--doc-h3-weight);
+  margin-top: var(--doc-h3-margin-top);
+}
+/* 문서 맨 앞 제목과 연속된 제목 사이는 위 여백을 줄인다 */
+.libro-doc > :is(h1, h2, h3):first-child {
+  margin-top: 0;
+}
+.libro-doc :is(h1, h2, h3) + :is(h1, h2, h3) {
+  margin-top: var(--doc-block-gap);
+}
+
+/* ── 목록 ─────────────────────────────────────────────── */
+.libro-doc ul,
+.libro-doc ol {
+  margin: 0;
+  padding-left: 24px;
+}
+.libro-doc li {
+  padding-left: 2px;
+}
+.libro-doc li::marker {
+  color: var(--text-primary);
+}
+.libro-doc ul {
+  list-style-type: disc;
+}
+.libro-doc ul ul {
+  list-style-type: circle;
+}
+.libro-doc ul ul ul {
+  list-style-type: square;
+}
+.libro-doc ul ul ul ul {
+  list-style-type: disc;
+}
+.libro-doc ol {
+  list-style-type: decimal;
+  font-variant-numeric: tabular-nums;
+}
+.libro-doc ol ol {
+  list-style-type: lower-alpha;
+}
+.libro-doc ol ol ol {
+  list-style-type: lower-roman;
+}
+.libro-doc ol ol ol ol {
+  list-style-type: decimal;
+}
+
+/* 할 일 (06 §5.3): 체크박스 16px, 체크되면 글자 text.tertiary + 취소선 */
+.libro-doc ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+}
+.libro-doc ul[data-type='taskList'] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-left: 0;
+}
+.libro-doc ul[data-type='taskList'] > li > label {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--doc-body-size) * var(--doc-scale) * var(--doc-body-line-height));
+  padding-top: var(--doc-block-pad);
+  user-select: none;
+}
+.libro-doc ul[data-type='taskList'] > li > label input[type='checkbox'] {
+  /* 06 §5.3 할 일: 16px, 모서리 4px, border.strong. 체크되면 action.primary 배경 + 흰 체크 */
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-canvas);
+  cursor: pointer;
+}
+.libro-doc ul[data-type='taskList'] > li > label input[type='checkbox']::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  margin-top: -2px;
+  border-left: 2px solid var(--text-on-brand);
+  border-bottom: 2px solid var(--text-on-brand);
+  transform: rotate(-45deg);
+  opacity: 0;
+}
+.libro-doc ul[data-type='taskList'] > li > label input[type='checkbox']:checked {
+  border-color: var(--action-primary);
+  background: var(--action-primary);
+}
+.libro-doc ul[data-type='taskList'] > li > label input[type='checkbox']:checked::after {
+  opacity: 1;
+}
+.libro-doc ul[data-type='taskList'] > li > label input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.libro-doc ul[data-type='taskList'] > li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.libro-doc ul[data-type='taskList'] > li[data-checked='true'] > div {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+/* ── 토글 (06 §5.3): ▸ 16px, 90° 회전 120ms ───────────────── */
+.libro-doc [data-type='details'] {
+  display: flex;
+  gap: 4px;
+}
+.libro-doc [data-type='details'] > button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: calc(var(--doc-body-size) * var(--doc-scale) * var(--doc-body-line-height));
+  margin-top: var(--doc-block-pad);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.libro-doc [data-type='details'] > button::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-left: 6px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform var(--motion-fast);
+}
+.libro-doc [data-type='details'].is-open > button::before {
+  transform: rotate(90deg);
+}
+.libro-doc [data-type='details'] > button:hover {
+  background: var(--bg-muted);
+}
+.libro-doc [data-type='details'] > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* QA B11: <summary>의 기본 display:list-item 표식(바깥쪽)이 ▸ 버튼 위를 덮어 클릭을 가로챘다 */
+.libro-doc [data-type='details'] summary {
+  display: block;
+  list-style: none;
+}
+.libro-doc [data-type='details'] summary::-webkit-details-marker,
+.libro-doc [data-type='details'] summary::marker {
+  display: none;
+  content: '';
+}
+.libro-doc [data-type='details']:not(.is-open) [data-type='detailsContent'] {
+  display: none;
+}
+.libro-doc [data-type='detailsContent'] p.is-empty:only-child::before {
+  content: attr(data-placeholder);
+  color: var(--text-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* ── 인용 · 콜아웃 ────────────────────────────────────── */
+.libro-doc blockquote {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--text-primary);
+  font-size: calc(var(--doc-quote-size) * var(--doc-scale));
+  line-height: var(--doc-quote-line-height);
+}
+.libro-doc .libro-callout {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+.libro-doc .libro-callout-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  font-size: 20px;
+  line-height: calc(var(--doc-body-size) * var(--doc-scale) * var(--doc-body-line-height));
+  text-align: center;
+  user-select: none;
+}
+.libro-doc .libro-callout-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ── 코드 (06 §5.3): bg.subtle, 모서리 8px, 패딩 16px 20px ──────── */
+.libro-doc code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+.libro-doc pre {
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
+  font-size: calc(var(--doc-code-size) * var(--doc-scale));
+  line-height: var(--doc-code-line-height);
+  overflow-x: auto;
+  tab-size: 2;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.libro-doc pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.libro-doc pre[data-wrap='true'] {
+  white-space: pre-wrap;
+}
+/* 구문 강조 (lowlight 클래스) */
+.libro-doc .hljs-keyword,
+.libro-doc .hljs-built_in {
+  color: var(--code-keyword);
+}
+.libro-doc .hljs-string,
+.libro-doc .hljs-attr {
+  color: var(--code-string);
+}
+.libro-doc .hljs-number,
+.libro-doc .hljs-literal {
+  color: var(--code-number);
+}
+.libro-doc .hljs-title,
+.libro-doc .hljs-function {
+  color: var(--code-function);
+}
+.libro-doc .hljs-type,
+.libro-doc .hljs-class {
+  color: var(--code-type);
+}
+.libro-doc .hljs-comment {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+/* ── 구분선: 1px border.default, 위아래 12px ─────────────── */
+.libro-doc hr {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--border-default);
+}
+.libro-doc hr.ProseMirror-selectednode {
+  border-top-color: var(--border-focus);
+}
+
+/* ── 이미지 · 파일 ───────────────────────────────────── */
+.libro-doc .libro-image {
+  margin: 0;
+}
+.libro-doc .libro-image img,
+.libro-doc .libro-image-frame {
+  display: block;
+  max-width: 100%;
+  min-width: 80px;
+  border-radius: var(--radius-xs);
+}
+.libro-doc .libro-image-frame {
+  min-height: 120px;
+  background: var(--bg-subtle);
+}
+.libro-doc .libro-image figcaption {
+  margin-top: var(--doc-caption-margin-top);
+  font-size: calc(var(--doc-caption-size) * var(--doc-scale));
+  line-height: var(--doc-caption-line-height);
+  color: var(--text-secondary);
+}
+.libro-doc .libro-image figcaption:empty {
+  display: none;
+}
+.libro-doc .libro-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+}
+.libro-doc .libro-file:hover {
+  background: var(--bg-muted);
+}
+
+/* ── 단순 표 (06 §5.3): 셀 패딩 8px 10px, 격자 1px, 머리글 bg.subtle 600 ── */
+.libro-doc .tableWrapper {
+  overflow-x: auto;
+}
+.libro-doc table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  min-width: 100%;
+  font-size: calc(var(--doc-table-size) * var(--doc-scale));
+  line-height: var(--doc-table-line-height);
+}
+.libro-doc th,
+.libro-doc td {
+  position: relative;
+  min-width: 80px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  vertical-align: top;
+  text-align: left;
+}
+.libro-doc th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+.libro-doc th > p,
+.libro-doc td > p {
+  padding: 0;
+}
+/* 셀 선택은 글자 아래(배경)로 */
+.libro-doc .selectedCell {
+  background: var(--bg-selection);
+}
+.libro-doc .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: 0;
+  width: 4px;
+  background: var(--border-focus);
+  pointer-events: none;
+}
+
+/* ── 하위 페이지 · 페이지 멘션 · 사람 멘션 · 목차 ─────────── */
+.libro-doc .libro-page-ref {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--text-page-link);
+}
+.libro-doc .libro-page-ref:hover {
+  background: var(--bg-muted);
+}
+.libro-doc .libro-mention {
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+.libro-doc .libro-mention[data-kind='user'] {
+  padding: 0 4px;
+  background: var(--bg-mention);
+  color: var(--text-link);
+}
+.libro-doc .libro-mention[data-kind='user'][data-me='true'] {
+  background: var(--bg-mention-me);
+  color: var(--text-on-brand);
+}
+.libro-doc .libro-mention[data-kind='page'] {
+  color: var(--text-page-link);
+  text-decoration: underline;
+  text-decoration-color: var(--text-page-link-underline);
+  text-underline-offset: 2px;
+}
+.libro-doc .libro-mention[data-kind='date'] {
+  color: var(--text-secondary);
+}
+.libro-doc .libro-toc {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* ── 링크 ─────────────────────────────────────────────── */
+.libro-doc a {
+  color: var(--text-link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* ── 색 (06 §2.5): 문서에는 이름만, 값은 토큰 ───────────────── */
+.libro-doc [data-color='gray'] {
+  color: var(--block-gray);
+}
+.libro-doc [data-color='brown'] {
+  color: var(--block-brown);
+}
+.libro-doc [data-color='orange'] {
+  color: var(--block-orange);
+}
+.libro-doc [data-color='yellow'] {
+  color: var(--block-yellow);
+}
+.libro-doc [data-color='green'] {
+  color: var(--block-green);
+}
+.libro-doc [data-color='blue'] {
+  color: var(--block-blue);
+}
+.libro-doc [data-color='purple'] {
+  color: var(--block-purple);
+}
+.libro-doc [data-color='pink'] {
+  color: var(--block-pink);
+}
+.libro-doc [data-color='red'] {
+  color: var(--block-red);
+}
+.libro-doc mark {
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.libro-doc mark[data-color='gray'] {
+  background: var(--block-gray-bg);
+}
+.libro-doc mark[data-color='brown'] {
+  background: var(--block-brown-bg);
+}
+.libro-doc mark[data-color='orange'] {
+  background: var(--block-orange-bg);
+}
+.libro-doc mark[data-color='yellow'] {
+  background: var(--block-yellow-bg);
+}
+.libro-doc mark[data-color='green'] {
+  background: var(--block-green-bg);
+}
+.libro-doc mark[data-color='blue'] {
+  background: var(--block-blue-bg);
+}
+.libro-doc mark[data-color='purple'] {
+  background: var(--block-purple-bg);
+}
+.libro-doc mark[data-color='pink'] {
+  background: var(--block-pink-bg);
+}
+.libro-doc mark[data-color='red'] {
+  background: var(--block-red-bg);
+}
+
+/* 블록 색 (BLK-05): data-block-color="red" | "red-bg" */
+.libro-doc [data-block-color='gray'] {
+  color: var(--block-gray);
+}
+.libro-doc [data-block-color='brown'] {
+  color: var(--block-brown);
+}
+.libro-doc [data-block-color='orange'] {
+  color: var(--block-orange);
+}
+.libro-doc [data-block-color='yellow'] {
+  color: var(--block-yellow);
+}
+.libro-doc [data-block-color='green'] {
+  color: var(--block-green);
+}
+.libro-doc [data-block-color='blue'] {
+  color: var(--block-blue);
+}
+.libro-doc [data-block-color='purple'] {
+  color: var(--block-purple);
+}
+.libro-doc [data-block-color='pink'] {
+  color: var(--block-pink);
+}
+.libro-doc [data-block-color='red'] {
+  color: var(--block-red);
+}
+.libro-doc [data-block-color$='-bg'] {
+  border-radius: var(--radius-xs);
+  padding-left: 4px;
+  padding-right: 4px;
+}
+.libro-doc [data-block-color='gray-bg'],
+.libro-doc .libro-callout[data-color='gray-bg'] {
+  background: var(--block-gray-bg);
+}
+.libro-doc [data-block-color='brown-bg'],
+.libro-doc .libro-callout[data-color='brown-bg'] {
+  background: var(--block-brown-bg);
+}
+.libro-doc [data-block-color='orange-bg'],
+.libro-doc .libro-callout[data-color='orange-bg'] {
+  background: var(--block-orange-bg);
+}
+.libro-doc [data-block-color='yellow-bg'],
+.libro-doc .libro-callout[data-color='yellow-bg'] {
+  background: var(--block-yellow-bg);
+}
+.libro-doc [data-block-color='green-bg'],
+.libro-doc .libro-callout[data-color='green-bg'] {
+  background: var(--block-green-bg);
+}
+.libro-doc [data-block-color='blue-bg'],
+.libro-doc .libro-callout[data-color='blue-bg'] {
+  background: var(--block-blue-bg);
+}
+.libro-doc [data-block-color='purple-bg'],
+.libro-doc .libro-callout[data-color='purple-bg'] {
+  background: var(--block-purple-bg);
+}
+.libro-doc [data-block-color='pink-bg'],
+.libro-doc .libro-callout[data-color='pink-bg'] {
+  background: var(--block-pink-bg);
+}
+.libro-doc [data-block-color='red-bg'],
+.libro-doc .libro-callout[data-color='red-bg'] {
+  background: var(--block-red-bg);
+}
+/* 콜아웃 color는 배경만 (글자색 이름이면 배경 없이 둔다) */
+.libro-doc .libro-callout[data-color]:not([data-color$='-bg']) {
+  color: inherit;
+}
+
+/* ── 선택 · 강조 (06 §5.3) ───────────────────────────── */
+/* 06 §5.3 블록 선택 모드: 블록 전체 bg.selection + 모서리 4px + 2px border.focus(색만으로 구분하지 않음) */
+.libro-doc .ProseMirror-selectednode {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-selection);
+}
+.libro-doc .libro-block-highlight {
+  background: var(--bg-highlight);
+  transition: background-color 600ms;
+}
+.libro-doc .ProseMirror-gapcursor::after {
+  border-top-color: var(--text-primary);
+}
+
+/* 협업자 커서 (06 §2.4, §5.3): 막대 2px, 이름표 ui.caption 600 */
+.libro-doc .collab-1 {
+  --collab-color: var(--collab-1);
+}
+.libro-doc .collab-2 {
+  --collab-color: var(--collab-2);
+}
+.libro-doc .collab-3 {
+  --collab-color: var(--collab-3);
+}
+.libro-doc .collab-4 {
+  --collab-color: var(--collab-4);
+}
+.libro-doc .collab-5 {
+  --collab-color: var(--collab-5);
+}
+.libro-doc .collab-6 {
+  --collab-color: var(--collab-6);
+}
+.libro-doc .collab-7 {
+  --collab-color: var(--collab-7);
+}
+.libro-doc .collab-8 {
+  --collab-color: var(--collab-8);
+}
+.libro-doc .collaboration-carets__selection {
+  /* 06 §2.4 선택 영역 = 색 20% */
+  background: color-mix(in srgb, var(--collab-color) 20%, transparent);
+}
+.libro-doc .collaboration-carets__caret {
+  position: relative;
+  margin: 0 -1px;
+  border-left: 2px solid var(--collab-color);
+  border-right: 0;
+  word-break: normal;
+  /* 이름표를 다시 보려고 커서에 올릴 수 있게 (L3). 커서 막대는 2px라 글자 선택을 거의 가리지 않는다 */
+  pointer-events: auto;
+}
+.libro-doc .collaboration-carets__label {
+  position: absolute;
+  top: -1.45em;
+  left: -2px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-style: normal;
+  white-space: nowrap;
+  color: var(--collab-label-text);
+  background: var(--collab-color);
+  user-select: none;
+}
+
+/* ── 인쇄·PDF (06 §8) ────────────────────────────────── */
+@media print {
+  .libro-doc {
+    padding-bottom: 0;
+  }
+  .libro-doc * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .libro-doc :is(h1, h2) {
+    break-after: avoid;
+  }
+  .libro-doc :is(table, pre, figure) {
+    break-inside: avoid;
+  }
+  .libro-doc [data-type='detailsContent'] {
+    display: block !important;
+  }
+  .libro-doc :is(.collaboration-carets__caret, .collaboration-carets__label),
+  .libro-doc :is(p, h1, h2, h3).is-empty::before,
+  .libro-handle,
+  .libro-upload-cancel,
+  [role='toolbar'] {
+    display: none !important;
+  }
+  .libro-doc .collaboration-carets__selection {
+    background: none;
+  }
+}
+
+/* ── 편집기 UI (06 §5.3): 블록 핸들 · 업로드 · 이동 강조 · 드롭 표시 ───────── */
+.libro-editor {
+  /* 핸들 거터 44px (06 §4.1) */
+  padding-left: 0;
+}
+.libro-handle {
+  transition: opacity var(--motion-fast);
+  padding-right: 2px;
+}
+.libro-handle[data-dragging='true'] {
+  cursor: grabbing;
+}
+.libro-doc .ProseMirror-dropcursor,
+.ProseMirror-dropcursor {
+  background: var(--editor-drop-indicator);
+}
+.libro-block-highlight-out {
+  background: transparent !important;
+}
+.libro-doc .libro-upload {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.libro-doc .libro-upload-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.libro-doc .libro-upload-bar {
+  flex: 1 1 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-default);
+  overflow: hidden;
+}
+.libro-doc .libro-upload-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--action-primary);
+  transition: width var(--motion-fast);
+}
+.libro-doc .libro-upload-cancel {
+  border: 0;
+  background: transparent;
+  color: var(--text-link);
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+}
+.libro-doc .libro-upload-cancel:focus-visible {
+  outline: 2px solid var(--border-focus);
+}
+.libro-doc .libro-code {
+  position: relative;
+}
+.libro-doc .resize-cursor {
+  cursor: col-resize;
+}
+.libro-doc .libro-image figcaption input::placeholder {
+  color: var(--text-placeholder);
+}
+.libro-doc :is(.libro-page-ref, .libro-file, .libro-toc).ProseMirror-selectednode {
+  background: var(--bg-selection);
+}
+@media (max-width: 767px) {
+  .libro-handle {
+    display: none !important;
+  }
+}
+
+/* ── 북마크 카드 (06 §5.3): 높이 96px, 제목(MVP는 도메인)·URL ───────────── */
+.libro-doc .libro-bookmark > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 96px;
+  padding: 0 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.libro-doc .libro-bookmark > a:hover {
+  background: var(--bg-muted);
+}
+.libro-doc .libro-bookmark > a:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.libro-doc .libro-bookmark-icon {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+}
+.libro-doc .libro-bookmark-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.libro-doc .libro-bookmark-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.libro-doc .libro-bookmark-url {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.libro-doc .libro-bookmark.ProseMirror-selectednode > a {
+  background: var(--bg-selection);
+}
+
+/* COL-02 이름표는 3초 뒤 흐려진다(06 §1·§4.2 300ms). 움직이면 다시 그려져 다시 보인다 */
+@keyframes libro-caret-fade {
+  to {
+    opacity: 0;
+  }
+}
+.libro-doc .collaboration-carets__label {
+  animation: libro-caret-fade var(--motion-fade) ease-out 3s forwards;
+}
+.libro-doc .collaboration-carets__caret:hover .collaboration-carets__label {
+  animation: none;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .libro-doc .collaboration-carets__label {
+    animation-duration: 0ms;
+  }
+}
+
+/* CMT-01 인라인 댓글 범위 (06 §2.2): bg.comment + 1px 밑줄, 열린 스레드 bg.comment-active + 2px 밑줄. 색만으로 구분하지 않는다 */
+.libro-doc .libro-comment {
+  background: var(--bg-comment);
+  box-shadow: inset 0 -1px 0 var(--border-comment-active);
+  cursor: pointer;
+}
+.libro-doc .libro-comment.libro-comment-active {
+  background: var(--bg-comment-active);
+  box-shadow: inset 0 -2px 0 var(--border-comment-active);
+}
+.libro-doc .libro-block-comment {
+  box-shadow: inset 3px 0 0 var(--border-comment-active);
+  cursor: pointer;
+}
+@media print {
+  .libro-doc .libro-comment {
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* CMT 댓글 작성창: 자리 표시, 포커스 링은 감싼 상자 하나만 (M6) */
+.libro-comment-editor {
+  min-height: 1.5em;
+  outline: none;
+  font-size: var(--ui-body-size);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.libro-comment-editor:focus-visible {
+  outline: none;
+}
+.libro-comment-editor p {
+  margin: 0;
+}
+.libro-comment-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--text-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+.libro-comment-editor code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 0 3px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+}
+.libro-comment-editor a {
+  color: var(--text-link);
+  text-decoration: underline;
+}
+.libro-comment-editor .libro-mention {
+  border-radius: var(--radius-xs);
+  padding: 0 3px;
+  background: var(--bg-mention);
+  color: var(--text-link);
+}
+
+/* ── 인라인 DB 블록 (06 §5.3 "인라인 DB", §5.6) ─────────── */
+.libro-doc .libro-database-view {
+  margin: 8px 0;
+  border-radius: var(--radius-sm);
+}
+.libro-doc .libro-database-view.ProseMirror-selectednode {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  background: var(--bg-selection);
+}
+.libro-doc .libro-database-view .libro-db-body {
+  white-space: normal;
+  cursor: auto;
+}
+/* 정적 렌더(PDF·내보내기)와 서비스가 없는 편집기: 자리 표시 */
+.libro-doc .libro-database-view-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 14px;
+}

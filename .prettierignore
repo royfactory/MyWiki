@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-proxied
+pnpm-lock.yaml
+tools/docs-pdf/.out
+document
+_reference
+packages/db/migrations
+*.md
+apps/web/public/fonts
+packages/ui/src/styles/tokens.css

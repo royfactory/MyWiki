@@ -1,0 +1,43 @@
+{
+  "name": "@libro/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/postgres-container.d.ts",
+      "default": "./dist/testing/postgres-container.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "migrate": "node --env-file-if-exists=../../.env dist/cli/migrate.js",
+    "seed": "node --env-file-if-exists=../../.env dist/cli/seed.js",
+    "test:integration": "LIBRO_TEST_KIND=integration vitest run"
+  },
+  "dependencies": {
+    "@libro/shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "uuidv7": "1.2.1",
+    "@node-rs/argon2": "2.2.2",
+    "yjs": "13.6.33",
+    "@libro/editor": "workspace:*"
+  },
+  "devDependencies": {
+    "@libro/config": "workspace:*",
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
+    "testcontainers": "12.2.2"
+  }
+}

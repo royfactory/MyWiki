@@ -1,0 +1,9 @@
+{
+  "extends": "@libro/config/tsconfig/node.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["es2023", "dom"],
+    "types": ["node"]
+  },
+  "include": ["src", "e2e", "scripts/*.d.mts", "vitest.config.ts"]
+}

@@ -1,0 +1,97 @@
+import { hostname } from 'node:os';
+import { sql } from 'drizzle-orm';
+import { JOBS_WAKE_KEY } from '../realtime/publisher/publisher.js';
+export const MAX_ATTEMPTS = 5;
+/** 잠근 뒤 이 시간이 지나도 끝나지 않으면(worker가 죽음) 다시 가져갈 수 있다 */
+export const LOCK_TIMEOUT_SEC = 300;
+export class JobRunner {
+    o;
+    stopping = false;
+    loop;
+    active = 0;
+    workerId = `${hostname()}:${process.pid}`;
+    constructor(o) {
+        this.o = o;
+    }
+    get idle() {
+        return this.active === 0;
+    }
+    start() {
+        this.loop = (async () => {
+            while (!this.stopping) {
+                let n = 0;
+                try {
+                    n = await this.runBatch();
+                }
+                catch (err) {
+                    this.o.logger.error({ err }, 'jobs: batch failed');
+                }
+                if (n === 0 && !this.stopping)
+                    await this.o.blocking
+                        .brpop(JOBS_WAKE_KEY, (this.o.pollMs ?? 1_000) / 1000)
+                        .catch(() => null);
+            }
+        })();
+    }
+    async stop() {
+        this.stopping = true;
+        this.o.blocking.disconnect();
+        await this.loop;
+    }
+    /** 지금 실행할 수 있는 작업을 하나씩 처리한다. 처리한 개수 */
+    async runBatch(max = 20) {
+        let n = 0;
+        while (n < max && !this.stopping) {
+            const job = await this.claim();
+            if (!job)
+                break;
+            n++;
+            this.active++;
+            try {
+                const handler = this.o.handlers[job.type];
+                if (!handler)
+                    throw new Error(`핸들러 없음: ${job.type}`);
+                await handler(job);
+                await this.o.db.execute(sql `DELETE FROM jobs WHERE id = ${job.id}`);
+            }
+            catch (err) {
+                const attempts = job.attempts + 1;
+                const dead = attempts >= MAX_ATTEMPTS;
+                this.o.logger.warn({ err, jobId: job.id, type: job.type, attempts, dead }, 'jobs: failed');
+                await this.o.db.execute(sql `
+          UPDATE jobs SET attempts = ${attempts}, locked_at = NULL, locked_by = NULL,
+                 last_error = ${String(err?.message ?? err).slice(0, 2000)},
+                 run_at = now() + make_interval(secs => ${Math.min(3600, 2 ** attempts * 5)}),
+                 dead_at = ${dead ? sql `now()` : sql `NULL`}
+           WHERE id = ${job.id}`);
+            }
+            finally {
+                this.active--;
+            }
+        }
+        return n;
+    }
+    async claim() {
+        const { rows } = await this.o.db.execute(sql `
+      UPDATE jobs SET locked_at = now(), locked_by = ${this.workerId}
+       WHERE id = (
+         SELECT id FROM jobs
+          WHERE dead_at IS NULL AND run_at <= now()
+            AND (locked_at IS NULL OR locked_at < now() - make_interval(secs => ${LOCK_TIMEOUT_SEC}))
+          ORDER BY run_at
+          FOR UPDATE SKIP LOCKED
+          LIMIT 1)
+      RETURNING id, workspace_id, type, payload, attempts`);
+        const r = rows[0];
+        return r
+            ? {
+                id: r.id,
+                workspaceId: r.workspace_id,
+                type: r.type,
+                payload: r.payload,
+                attempts: r.attempts,
+            }
+            : null;
+    }
+}
+//# sourceMappingURL=runner.js.map
