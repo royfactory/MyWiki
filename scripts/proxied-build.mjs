@@ -20,7 +20,12 @@ try {
 const base = env.LIBRO_PROXIED_BASE_PATH || '/code/ports/5280/';
 
 const run = (args, extraEnv = {}) => {
-  const r = spawnSync('pnpm', args, { cwd: root, stdio: 'inherit', env: { ...env, ...extraEnv } });
+  const r = spawnSync('pnpm', args, {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...env, ...extraEnv },
+    shell: process.platform === 'win32', // Windows: pnpm.cmd
+  });
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 

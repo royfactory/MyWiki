@@ -44,6 +44,7 @@ pnpm proxied                     # 빌드 + 프록시 화면 5280 → https://<c
 pnpm check                       # lint + format:check + typecheck + test
 pnpm test:integration            # Docker 필요(Testcontainers)
 pnpm docs:pdf                    # document/pdf/세아리브로-설계서.pdf
+run.bat                          # Windows 로컬: 점검·자동 구성·인프라·DB·개발 서버 (scripts/windows/run.ps1, README.md)
 ```
 - `pnpm infra:reset`, `pnpm db:seed --reset`은 로컬 데이터를 지운다 → **사용자에게 먼저 묻는다**
 - 사용자가 보는 화면은 5280이다. 그 빌드 결과(`apps/web/dist-proxied/`)를 지우지 않는다

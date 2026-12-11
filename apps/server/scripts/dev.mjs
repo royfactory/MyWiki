@@ -3,14 +3,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 
 const tsc = ['exec', 'tsc', '-p', 'tsconfig.build.json'];
-const first = spawnSync('pnpm', tsc, { stdio: 'inherit' });
+// Windows는 pnpm이 pnpm.cmd라 셸을 거쳐야 실행된다
+const shell = process.platform === 'win32';
+const first = spawnSync('pnpm', tsc, { stdio: 'inherit', shell });
 if (first.status !== 0) process.exit(first.status ?? 1);
 
 const roles = (process.env.LIBRO_DEV_ROLES ?? 'api,gateway,collab,worker')
   .split(',')
   .filter(Boolean);
 const children = [
-  spawn('pnpm', [...tsc, '--watch', '--preserveWatchOutput'], { stdio: 'inherit' }),
+  spawn('pnpm', [...tsc, '--watch', '--preserveWatchOutput'], { stdio: 'inherit', shell }),
   ...roles.map((role) =>
     spawn(
       process.execPath,

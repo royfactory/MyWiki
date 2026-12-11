@@ -1,0 +1,19 @@
+# 줄바꿈: 소스는 어느 OS에서 받아도 LF로 둔다(Windows Git의 autocrlf가 .env·SQL·셸 스크립트에 CR을 넣지 않게).
+# Windows 전용 실행 파일만 CRLF로 둔다(cmd는 LF만 있는 .bat에서 라벨·goto가 깨질 수 있다).
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 바이너리
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.otf binary
+*.ttf binary
+*.pdf binary
+*.zip binary
+*.docx binary
